@@ -156,6 +156,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     setAccessibleName(BuildConfig.LAUNCHER_DISPLAYNAME);
 #endif
 
+    const QSize defaultSize(1370, 777);
+    setMinimumSize(defaultSize);
+    resize(defaultSize);
+
     // instance toolbar stuff
     {
         // Qt doesn't like vertical moving toolbars, so we have to force them...
@@ -186,10 +190,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
 
         ui->instanceToolBar->setVisibilityState(QByteArray::fromBase64(instanceToolbarSetting->get().toString().toUtf8()));
 
-        ui->instanceToolBar->addContextMenuAction(ui->newsToolBar->toggleViewAction());
-        ui->instanceToolBar->addContextMenuAction(ui->instanceToolBar->toggleViewAction());
-        ui->instanceToolBar->addContextMenuAction(ui->actionToggleStatusBar);
-        ui->instanceToolBar->addContextMenuAction(ui->actionLockToolbars);
+        // Disable context menu actions to prevent right-click menu
+        // ui->instanceToolBar->addContextMenuAction(ui->instanceToolBar->toggleViewAction());
+        // ui->instanceToolBar->addContextMenuAction(ui->actionToggleStatusBar);
+        // ui->instanceToolBar->addContextMenuAction(ui->actionLockToolbars);
     }
 
     // set the menu for the folders help, accounts, and export tool buttons
@@ -247,7 +251,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
 
     // add the toolbar toggles to the view menu
     ui->viewMenu->addAction(ui->instanceToolBar->toggleViewAction());
-    ui->viewMenu->addAction(ui->newsToolBar->toggleViewAction());
 
     updateThemeMenu();
     updateMainToolBar();
@@ -278,21 +281,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     // Add the news label to the news toolbar.
     {
         m_newsChecker.reset(new NewsChecker(APPLICATION->network(), BuildConfig.NEWS_RSS_URL));
-        newsLabel = new QToolButton();
-        newsLabel->setIcon(QIcon::fromTheme("news"));
-        newsLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-        newsLabel->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        newsLabel->setFocusPolicy(Qt::NoFocus);
-        ui->newsToolBar->insertWidget(ui->actionMoreNews, newsLabel);
-
-        connect(newsLabel, &QAbstractButton::clicked, this, &MainWindow::newsButtonClicked);
-        connect(m_newsChecker.get(), &NewsChecker::newsLoaded, this, &MainWindow::updateNewsLabel);
-        updateNewsLabel();
+        // News toolbar removed - disable news functionality
     }
 
     // Create the instance list widget
     {
-        view = new InstanceView(ui->centralWidget);
+        // Java view (current main view)
+        view = new InstanceView(ui->javaTab);
 
         view->setSelectionMode(QAbstractItemView::SingleSelection);
         // FIXME: leaks ListViewDelegate
@@ -332,17 +327,51 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
         view->setSourceOfGroupCollapseStatus(
             [](const QString& groupName) -> bool { return APPLICATION->instances()->isGroupCollapsed(groupName); });
         connect(view, &InstanceView::groupStateChanged, APPLICATION->instances(), &InstanceList::on_GroupStateChanged);
-        ui->horizontalLayout->addWidget(view);
-    }
-    // The cat background
-    {
-        // set the cat action priority here so you can still see the action in qt designer
-        ui->actionCAT->setPriority(QAction::LowPriority);
-        bool cat_enable = APPLICATION->settings()->get("TheCat").toBool();
-        ui->actionCAT->setChecked(cat_enable);
-        connect(ui->actionCAT, &QAction::toggled, this, &MainWindow::onCatToggled);
-        connect(APPLICATION, &Application::currentCatChanged, this, &MainWindow::onCatChanged);
-        setCatBackground(cat_enable);
+        ui->javaLayout->addWidget(view);
+
+        // Bedrock view
+        bedrockView = new InstanceView(ui->bedrockTab);
+        bedrockView->setSelectionMode(QAbstractItemView::SingleSelection);
+        bedrockView->setItemDelegate(new ListViewDelegate(this));
+        bedrockView->setFrameShape(QFrame::NoFrame);
+        bedrockView->setAttribute(Qt::WA_MacShowFocusRect, false);
+        bedrockView->installEventFilter(this);
+        bedrockView->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(bedrockView, &QWidget::customContextMenuRequested, this, &MainWindow::showInstanceContextMenu);
+        connect(bedrockView, &InstanceView::droppedURLs, this, &MainWindow::processURLs, Qt::QueuedConnection);
+
+        bedrockProxymodel = new InstanceProxyModel(this);
+        bedrockProxymodel->setSourceModel(APPLICATION->instances());
+        bedrockProxymodel->sort(0);
+        connect(bedrockProxymodel, &InstanceProxyModel::dataChanged, this, &MainWindow::instanceDataChanged);
+
+        bedrockView->setModel(bedrockProxymodel);
+        bedrockView->setSourceOfGroupCollapseStatus(
+            [](const QString& groupName) -> bool { return APPLICATION->instances()->isGroupCollapsed(groupName); });
+        connect(bedrockView, &InstanceView::groupStateChanged, APPLICATION->instances(), &InstanceList::on_GroupStateChanged);
+        ui->bedrockLayout->addWidget(bedrockView);
+
+        // Server view
+        serverView = new InstanceView(ui->serverTab);
+        serverView->setSelectionMode(QAbstractItemView::SingleSelection);
+        serverView->setItemDelegate(new ListViewDelegate(this));
+        serverView->setFrameShape(QFrame::NoFrame);
+        serverView->setAttribute(Qt::WA_MacShowFocusRect, false);
+        serverView->installEventFilter(this);
+        serverView->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(serverView, &QWidget::customContextMenuRequested, this, &MainWindow::showInstanceContextMenu);
+        connect(serverView, &InstanceView::droppedURLs, this, &MainWindow::processURLs, Qt::QueuedConnection);
+
+        serverProxymodel = new InstanceProxyModel(this);
+        serverProxymodel->setSourceModel(APPLICATION->instances());
+        serverProxymodel->sort(0);
+        connect(serverProxymodel, &InstanceProxyModel::dataChanged, this, &MainWindow::instanceDataChanged);
+
+        serverView->setModel(serverProxymodel);
+        serverView->setSourceOfGroupCollapseStatus(
+            [](const QString& groupName) -> bool { return APPLICATION->instances()->isGroupCollapsed(groupName); });
+        connect(serverView, &InstanceView::groupStateChanged, APPLICATION->instances(), &InstanceList::on_GroupStateChanged);
+        ui->serverLayout->addWidget(serverView);
     }
 
     // Togglable status bar
@@ -355,7 +384,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
 
     // Lock toolbars
     {
-        bool toolbarsLocked = APPLICATION->settings()->get("ToolbarsLocked").toBool();
+        // Force toolbars to be locked by default
+        bool toolbarsLocked = true;
+        APPLICATION->settings()->set("ToolbarsLocked", true);
         ui->actionLockToolbars->setChecked(toolbarsLocked);
         connect(ui->actionLockToolbars, &QAction::toggled, this, &MainWindow::lockToolbars);
         lockToolbars(toolbarsLocked);
@@ -381,6 +412,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     m_statusLeft = new QLabel(tr("No instance selected"), this);
     m_statusCenter = new QLabel(tr("Total playtime: 0s"), this);
     statusBar()->addPermanentWidget(m_statusLeft, 1);
+    
+    // Add spacer to prevent text overlap
+    QWidget* statusSpacer = new QWidget();
+    statusSpacer->setMinimumWidth(20);
+    statusBar()->addPermanentWidget(statusSpacer, 0);
+    
     statusBar()->addPermanentWidget(m_statusCenter, 0);
 
     // Add "manage accounts" button, right align
@@ -434,6 +471,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     view->setFocus();
 
     retranslateUi();
+
 }
 
 // macOS always has a native menu bar, so these fixes are not applicable
@@ -441,10 +479,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
 #ifndef Q_OS_MAC
 void MainWindow::keyReleaseEvent(QKeyEvent* event)
 {
-    if (event->key() == Qt::Key_Alt && !APPLICATION->settings()->get("MenuBarInsteadOfToolBar").toBool())
-        ui->menuBar->setVisible(!ui->menuBar->isVisible());
-    else
-        QMainWindow::keyReleaseEvent(event);
+    // ALT 키 동작만 비활성화
+    if (event->key() == Qt::Key_Alt) {
+        return; // ALT 키는 무시
+    }
+    QMainWindow::keyReleaseEvent(event);
 }
 #endif
 
@@ -483,13 +522,8 @@ MainWindow::~MainWindow() {}
 
 QMenu* MainWindow::createPopupMenu()
 {
-    QMenu* filteredMenu = QMainWindow::createPopupMenu();
-    filteredMenu->removeAction(ui->mainToolBar->toggleViewAction());
-
-    filteredMenu->addAction(ui->actionToggleStatusBar);
-    filteredMenu->addAction(ui->actionLockToolbars);
-
-    return filteredMenu;
+    // Disable right-click menu on toolbar area
+    return nullptr;
 }
 void MainWindow::setStatusBarVisibility(bool state)
 {
@@ -500,28 +534,28 @@ void MainWindow::lockToolbars(bool state)
 {
     ui->mainToolBar->setMovable(!state);
     ui->instanceToolBar->setMovable(!state);
-    ui->newsToolBar->setMovable(!state);
+    // ui->newsToolBar->setMovable(!state); // News toolbar removed
     APPLICATION->settings()->set("ToolbarsLocked", state);
 }
 
 void MainWindow::konamiTriggered()
 {
     QString gradient =
-        " stop:0 rgba(125, 0, 0, 255), stop:0.166 rgba(125, 125, 0, 255), stop:0.333 rgba(0, 125, 0, 255), stop:0.5 rgba(0, 125, 125, "
-        "255), stop:0.666 rgba(0, 0, 125, 255), stop:0.833 rgba(125, 0, 125, 255), stop:1 rgba(125, 0, 0, 255));";
+        " stop:0 rgba(125, 0, 0, 150), stop:0.166 rgba(125, 125, 0, 150), stop:0.333 rgba(0, 125, 0, 150), stop:0.5 rgba(0, 125, 125, "
+        "150), stop:0.666 rgba(0, 0, 125, 150), stop:0.833 rgba(125, 0, 125, 150), stop:1 rgba(125, 0, 0, 150));";
     QString stylesheet = "background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:1, y2:0," + gradient;
     if (ui->mainToolBar->styleSheet() == stylesheet) {
         ui->mainToolBar->setStyleSheet("");
         ui->instanceToolBar->setStyleSheet("");
         ui->centralWidget->setStyleSheet("");
-        ui->newsToolBar->setStyleSheet("");
+        // ui->newsToolBar->setStyleSheet(""); // News toolbar removed
         ui->statusBar->setStyleSheet("");
         qDebug() << "Super Secret Mode DEACTIVATED!";
     } else {
         ui->mainToolBar->setStyleSheet(stylesheet);
         ui->instanceToolBar->setStyleSheet("background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1," + gradient);
         ui->centralWidget->setStyleSheet("background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:1, y2:1," + gradient);
-        ui->newsToolBar->setStyleSheet(stylesheet);
+        // ui->newsToolBar->setStyleSheet(stylesheet); // News toolbar removed
         ui->statusBar->setStyleSheet(stylesheet);
         qDebug() << "Super Secret Mode ACTIVATED!";
     }
@@ -806,22 +840,7 @@ bool MainWindow::eventFilter(QObject* obj, QEvent* ev)
 
 void MainWindow::updateNewsLabel()
 {
-    if (m_newsChecker->isLoadingNews()) {
-        newsLabel->setText(tr("Loading news..."));
-        newsLabel->setEnabled(false);
-        ui->actionMoreNews->setVisible(false);
-    } else {
-        QList<NewsEntryPtr> entries = m_newsChecker->getNewsEntries();
-        if (entries.length() > 0) {
-            newsLabel->setText(entries[0]->title);
-            newsLabel->setEnabled(true);
-            ui->actionMoreNews->setVisible(true);
-        } else {
-            newsLabel->setText(tr("No news available."));
-            newsLabel->setEnabled(false);
-            ui->actionMoreNews->setVisible(false);
-        }
-    }
+    // News toolbar removed - disable news functionality
 }
 
 QList<int> stringToIntList(const QString& string)
@@ -840,18 +859,6 @@ QString intListToString(const QList<int>& list)
         slist.append(QString::number(list.at(i)));
     }
     return slist.join(',');
-}
-
-void MainWindow::onCatToggled(bool state)
-{
-    setCatBackground(state);
-    APPLICATION->settings()->set("TheCat", state);
-}
-
-void MainWindow::setCatBackground(bool enabled)
-{
-    view->setPaintCat(enabled);
-    view->viewport()->repaint();
 }
 
 void MainWindow::runModalTask(Task* task)
@@ -931,6 +938,47 @@ void MainWindow::addInstance(const QString& url, const QMap<QString, QString>& e
 void MainWindow::on_actionAddInstance_triggered()
 {
     addInstance();
+}
+
+void MainWindow::on_actionHamburgerMenu_triggered()
+{
+    QMenu* menu = new QMenu(this);
+    
+    // Add tab switching menu items
+    menu->addAction("Minecraft Java", this, [this]() { ui->instanceTabWidget->setCurrentIndex(0); });
+    menu->addAction("Minecraft Bedrock", this, [this]() { ui->instanceTabWidget->setCurrentIndex(1); });
+    menu->addAction("Minecraft Server", this, [this]() { ui->instanceTabWidget->setCurrentIndex(2); });
+    
+    // Show menu below the button
+    QWidget* button = ui->mainToolBar->widgetForAction(ui->actionHamburgerMenu);
+    if (button) {
+        QRect rect = button->geometry();
+        QPoint pos = button->mapToGlobal(rect.bottomLeft());
+        menu->exec(pos);
+    }
+    
+    delete menu;
+}
+
+void MainWindow::filterJavaInstances()
+{
+    ui->instanceTabWidget->setCurrentIndex(0);
+}
+
+void MainWindow::filterBedrockInstances()
+{
+    ui->instanceTabWidget->setCurrentIndex(1);
+}
+
+void MainWindow::filterServerInstances()
+{
+    ui->instanceTabWidget->setCurrentIndex(2);
+}
+
+void MainWindow::showAllInstances()
+{
+    // 현재는 Java 탭으로 이동
+    ui->instanceTabWidget->setCurrentIndex(0);
 }
 
 void MainWindow::processURLs(QList<QUrl> urls)
@@ -1325,11 +1373,6 @@ void MainWindow::on_actionViewWidgetThemeFolder_triggered()
     DesktopServices::openPath(APPLICATION->themeManager()->getApplicationThemesFolder().path(), true);
 }
 
-void MainWindow::on_actionViewCatPackFolder_triggered()
-{
-    DesktopServices::openPath(APPLICATION->themeManager()->getCatPacksFolder().path(), true);
-}
-
 void MainWindow::on_actionViewIconsFolder_triggered()
 {
     DesktopServices::openPath(APPLICATION->icons()->getDirectory(), true);
@@ -1470,11 +1513,6 @@ void MainWindow::newsButtonClicked()
     NewsDialog news_dialog(entries, this);
     news_dialog.toggleArticleList();
     news_dialog.exec();
-}
-
-void MainWindow::onCatChanged(int)
-{
-    setCatBackground(APPLICATION->settings()->get("TheCat").toBool());
 }
 
 void MainWindow::on_actionAbout_triggered()

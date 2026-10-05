@@ -33,14 +33,13 @@
  *      See the License for the specific language governing permissions and
  *      limitations under the License.
  */
-#pragma once
 
+#pragma once
 #include <QHash>
 #include <QQueue>
 #include <QSet>
 #include <QUuid>
 #include <memory>
-
 #include "tasks/Task.h"
 
 /*!
@@ -54,7 +53,6 @@ class ConcurrentTask : public Task {
 
     explicit ConcurrentTask(QString task_name = "", int max_concurrent = 6);
     ~ConcurrentTask() override;
-
     // safe to call before starting the task
     void setMaxConcurrent(int max_concurrent) { m_total_max_size = max_concurrent; }
 
@@ -68,7 +66,6 @@ class ConcurrentTask : public Task {
 
    public slots:
     bool abort() override;
-
     /** Resets the internal state of the task.
      *  This allows the same task to be re-used.
      */
@@ -78,7 +75,6 @@ class ConcurrentTask : public Task {
     void executeTask() override;
 
     virtual void executeNextSubTask();
-
     void subTaskSucceeded(Task::Ptr);
     virtual void subTaskFailed(Task::Ptr, const QString& msg);
     void subTaskFinished(Task::Ptr, TaskStepState);
@@ -101,7 +97,6 @@ class ConcurrentTask : public Task {
     QHash<Task*, Task::Ptr> m_done;
     QHash<Task*, Task::Ptr> m_failed;
     QHash<Task*, Task::Ptr> m_succeeded;
-
     QHash<QUuid, std::shared_ptr<TaskStepProgress>> m_task_progress;
 
     int m_total_max_size;

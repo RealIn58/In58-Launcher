@@ -185,9 +185,10 @@ TranslationsModel::TranslationsModel(const QString& path, QObject* parent) : QAb
     FS::ensureFolderPathExists(path);
     reloadLocalFiles();
 
-    d->watcher = new QFileSystemWatcher(this);
-    connect(d->watcher, &QFileSystemWatcher::directoryChanged, this, &TranslationsModel::translationDirChanged);
-    d->watcher->addPath(d->m_dir.canonicalPath());
+    // Disable file watcher to prevent infinite reload loops
+    // d->watcher = new QFileSystemWatcher(this);
+    // connect(d->watcher, &QFileSystemWatcher::directoryChanged, this, &TranslationsModel::translationDirChanged);
+    // d->watcher->addPath(d->m_dir.canonicalPath());
 }
 
 TranslationsModel::~TranslationsModel() = default;
@@ -198,7 +199,17 @@ void TranslationsModel::translationDirChanged(const QString& path)
     if (!d->m_noLanguageSet) {
         reloadLocalFiles();
     }
-    selectLanguage(selectedLanguage());
+    // 캐시 파일 무시하고 현재 언어 다시 선택
+    QString currentLang = selectedLanguage();
+    if (!currentLang.isEmpty()) {
+        // 언어 선택 후 제대로 로드되었는지 확인
+        bool success = selectLanguage(currentLang);
+        if (!success) {
+            qDebug() << "Failed to reload language" << currentLang << "after dir change, retrying...";
+            // 실패하면 다시 시도
+            selectLanguage(currentLang);
+        }
+    }
 }
 
 void TranslationsModel::indexReceived()
@@ -266,15 +277,19 @@ void readIndex(const QString& path, QMap<QString, Language>& languages)
 
 void TranslationsModel::reloadLocalFiles()
 {
-    QMap<QString, Language> languages = { { g_defaultLangCode, Language(g_defaultLangCode) } };
+    QMap<QString, Language> languages = { { g_defaultLangCode, Language(g_defaultLangCode) }, { "ko", Language("ko") } };
 
-    const auto indexPath = d->m_dir.absoluteFilePath("index_v2.json");
-    if (!QFileInfo::exists(indexPath)) {
-        downloadIndex();
-        return;
-    }
-    readIndex(indexPath, languages);
+    // AppData와 실행 파일 옮 모두 스캔
     auto entries = d->m_dir.entryInfoList({ "mmc_*.qm", "*.po" }, QDir::Files | QDir::NoDotAndDotDot);
+    
+    // 실행 파일 옮 런처 번역 파일도 스캔 (launcher_translations 폴더)
+    QString appDirPath = QCoreApplication::applicationDirPath();
+    QString sourceTranslationsPath = FS::PathCombine(appDirPath, "launcher_translations");
+    QDir sourceDir(sourceTranslationsPath);
+    if (sourceDir.exists()) {
+        auto appEntries = sourceDir.entryInfoList({ "mmc_*.qm", "*.po" }, QDir::Files | QDir::NoDotAndDotDot);
+        entries.append(appEntries);
+    }
     for (auto& entry : entries) {
         auto completeSuffix = entry.completeSuffix();
         QString langCode;
@@ -300,6 +315,10 @@ void TranslationsModel::reloadLocalFiles()
             if (fileType == FileType::Po) {
                 Language localFound(langCode);
                 localFound.localFileType = FileType::Po;
+                languages.insert(langCode, localFound);
+            } else if (fileType == FileType::Qm) {
+                Language localFound(langCode);
+                localFound.localFileType = FileType::Qm;
                 languages.insert(langCode, localFound);
             }
         }
@@ -462,6 +481,22 @@ bool TranslationsModel::selectLanguage(QString key) const
         langCode = langPtr->key;
     }
 
+    // Do not remove the active translators until the requested bundled QM file
+    // has been found. Otherwise a transient missing-file error leaves the UI in
+    // its untranslated (English) state.
+    if (langCode != g_defaultLangCode && langPtr->localFileType == FileType::Qm) {
+        QTranslator probe;
+        bool loaded = probe.load("mmc_" + langCode, d->m_dir.path());
+        if (!loaded) {
+            const auto translationsPath = FS::PathCombine(QCoreApplication::applicationDirPath(), "launcher_translations");
+            loaded = probe.load("mmc_" + langCode, translationsPath);
+        }
+        if (!loaded) {
+            qWarning() << "Keeping the current language because the translation file for" << langCode << "could not be loaded.";
+            return false;
+        }
+    }
+
     // uninstall existing translators if there are any
     if (d->m_appTranslator) {
         QCoreApplication::removeTranslator(d->m_appTranslator.get());
@@ -517,8 +552,21 @@ bool TranslationsModel::selectLanguage(QString key) const
             d->m_appTranslator.reset();
         }
     } else if (langPtr->localFileType == FileType::Qm) {
+        qDebug() << "Attempting to load QM file for" << langCode.toLocal8Bit().constData() << "from" << d->m_dir.path();
         d->m_appTranslator = std::make_unique<QTranslator>();
-        if (d->m_appTranslator->load("mmc_" + langCode, d->m_dir.path())) {
+        
+        // 먼저 AppData 경로에서 시도
+        bool loaded = d->m_appTranslator->load("mmc_" + langCode, d->m_dir.path());
+        
+        // AppData에서 못 찾으면 실행 파일 옮 launcher_translations 경로에서 시도
+        if (!loaded) {
+            QString applicationDirPath = QCoreApplication::applicationDirPath();
+            QString translationsPath = FS::PathCombine(applicationDirPath, "launcher_translations");
+            qDebug() << "Trying to load from application directory:" << translationsPath;
+            loaded = d->m_appTranslator->load("mmc_" + langCode, translationsPath);
+        }
+        
+        if (loaded) {
             qDebug() << "Loading Application Language File for" << langCode.toLocal8Bit().constData() << "...";
             if (!QCoreApplication::installTranslator(d->m_appTranslator.get())) {
                 qCritical() << "Installing Application Language File failed.";
@@ -527,6 +575,7 @@ bool TranslationsModel::selectLanguage(QString key) const
                 successful = true;
             }
         } else {
+            qDebug() << "Failed to load QM file for" << langCode.toLocal8Bit().constData();
             d->m_appTranslator.reset();
         }
     } else {
@@ -577,6 +626,10 @@ void TranslationsModel::updateLanguage(const QString& key)
     auto found = findLanguageAsOptional(key);
     if (!found.has_value()) {
         qWarning() << "Cannot update invalid language" << key;
+        return;
+    }
+    if (found->fileName.isEmpty()) {
+        // Bundled local translations do not have remote download metadata.
         return;
     }
     if (!found->updated) {
@@ -640,8 +693,21 @@ void TranslationsModel::dlGood()
     downloadNext();
 }
 
-void TranslationsModel::indexFailed(const QString& reason) const
+void TranslationsModel::indexFailed(const QString& reason)
 {
     qCritical() << "Translations Index Download Failed:" << reason;
     d->m_indexJob.reset();
+    
+    // Even if index download fails, reload local files to allow offline language selection
+    reloadLocalFiles();
+    
+    if (d->m_noLanguageSet) {
+        auto language = getSystemLocaleName();
+        if (!findLanguageAsOptional(language).has_value()) {
+            language = getSystemLanguage();
+        }
+        selectLanguage(language);
+        APPLICATION->settings()->set("Language", selectedLanguage());
+        d->m_noLanguageSet = false;
+    }
 }

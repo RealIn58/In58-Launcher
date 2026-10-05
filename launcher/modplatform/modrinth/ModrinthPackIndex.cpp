@@ -52,7 +52,17 @@ void Modrinth::loadIndexedPack(ModPlatform::IndexedPack& pack, QJsonObject& obj)
     pack.description = obj["description"].toString("");
 
     pack.logoUrl = obj["icon_url"].toString("");
-    pack.logoName = QString("%1.%2").arg(obj["slug"].toString(), QFileInfo(QUrl(pack.logoUrl).fileName()).suffix());
+    // If icon_url is empty, try to use the first gallery image as fallback
+    if (pack.logoUrl.isEmpty() && obj.contains("gallery")) {
+        auto gallery = obj["gallery"].toArray();
+        if (!gallery.isEmpty()) {
+            pack.logoUrl = gallery.first().toString();
+        }
+    }
+    
+    const auto suffix = QFileInfo(QUrl(pack.logoUrl).path()).suffix().toLower();
+    const auto logoSuffix = suffix.isEmpty() ? QStringLiteral("png") : suffix;
+    pack.logoName = QString("%1.%2").arg(pack.slug, logoSuffix);
 
     if (obj.contains("author")) {
         ModPlatform::ModpackAuthor modAuthor;

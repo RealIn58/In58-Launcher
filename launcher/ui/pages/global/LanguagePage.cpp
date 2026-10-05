@@ -36,6 +36,8 @@
 
 #include "LanguagePage.h"
 
+#include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 #include "Application.h"
 #include "settings/SettingsObject.h"
@@ -48,10 +50,19 @@ LanguagePage::LanguagePage(QWidget* parent) : QWidget(parent)
     mainWidget = new LanguageSelectionWidget(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(mainWidget);
+
+    connect(mainWidget, &LanguageSelectionWidget::languageWasChanged, this, &LanguagePage::onLanguageChanged);
+
     retranslate();
 }
 
 LanguagePage::~LanguagePage() {}
+
+void LanguagePage::onLanguageChanged()
+{
+    mainWidget->retranslate();
+    emit languageChanged();
+}
 
 bool LanguagePage::apply()
 {

@@ -62,3 +62,8 @@ flatbuild
 
 # Snap
 *.snap
+
+# Local files
+debug.txt
+result.txt
+vcpkg_installed/

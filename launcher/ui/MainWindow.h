@@ -45,6 +45,9 @@
 #include <QMainWindow>
 #include <QProcess>
 #include <QTimer>
+#include <QGraphicsScene>
+#include <QGraphicsProxyWidget>
+#include <QGraphicsBlurEffect>
 
 #include "BaseInstance.h"
 #include "minecraft/auth/MinecraftAccount.h"
@@ -88,13 +91,16 @@ class MainWindow : public QMainWindow {
     QMenu* createPopupMenu() override;
 
    private slots:
-    void onCatToggled(bool);
-
-    void onCatChanged(int);
-
     void on_actionAbout_triggered();
 
     void on_actionAddInstance_triggered();
+
+    void on_actionHamburgerMenu_triggered();
+
+    void filterJavaInstances();
+    void filterBedrockInstances();
+    void filterServerInstances();
+    void showAllInstances();
 
     void on_actionREDDIT_triggered();
 
@@ -115,7 +121,6 @@ class MainWindow : public QMainWindow {
 
     void on_actionViewIconThemeFolder_triggered();
     void on_actionViewWidgetThemeFolder_triggered();
-    void on_actionViewCatPackFolder_triggered();
     void on_actionViewIconsFolder_triggered();
     void on_actionViewLogsFolder_triggered();
     void on_actionViewJavaFolder_triggered();
@@ -223,7 +228,6 @@ class MainWindow : public QMainWindow {
 
     void addInstance(const QString& url = QString(), const QMap<QString, QString>& extra_info = {});
     void activateInstance(BaseInstance* instance);
-    void setCatBackground(bool enabled);
     void updateInstanceToolIcon(QString new_icon);
     void setSelectedInstanceById(const QString& id);
     void updateStatusCenter();
@@ -235,9 +239,12 @@ class MainWindow : public QMainWindow {
    private:
     Ui::MainWindow* ui;
     // these are managed by Qt's memory management model!
-    InstanceView* view = nullptr;
+    InstanceView* view = nullptr;          // Java view (current)
+    InstanceView* bedrockView = nullptr;   // Bedrock view
+    InstanceView* serverView = nullptr;    // Server view
     InstanceProxyModel* proxymodel = nullptr;
-    QToolButton* newsLabel = nullptr;
+    InstanceProxyModel* bedrockProxymodel = nullptr;
+    InstanceProxyModel* serverProxymodel = nullptr;
     QLabel* m_statusLeft = nullptr;
     QLabel* m_statusCenter = nullptr;
     LabeledToolButton* changeIconButton = nullptr;

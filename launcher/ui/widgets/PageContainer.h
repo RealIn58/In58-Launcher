@@ -91,6 +91,7 @@ class PageContainer : public QWidget, public BasePageContainer {
     void changeEvent(QEvent*) override;
 
     void hidePageList() { m_pageList->hide(); }
+    QWidget* getButtons() { return m_buttons; }
 
    private:
     void createUI();
@@ -116,4 +117,5 @@ class PageContainer : public QWidget, public BasePageContainer {
     QListView* m_pageList;
     QLabel* m_header;
     QGridLayout* m_layout;
+    QWidget* m_buttons = nullptr;
 };

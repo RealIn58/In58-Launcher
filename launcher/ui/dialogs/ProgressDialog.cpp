@@ -34,7 +34,9 @@
  */
 
 #include "ProgressDialog.h"
+
 #include <QPoint>
+
 #include "ui_ProgressDialog.h"
 
 #include <QDebug>
@@ -42,7 +44,6 @@
 #include <limits>
 
 #include "tasks/Task.h"
-
 #include "ui/widgets/SubTaskProgressBar.h"
 
 // map a value in a numeric range of an arbitrary type to between 0 and INT_MAX
@@ -51,7 +52,6 @@ template <typename T, std::enable_if_t<std::is_arithmetic_v<T>, bool> = true>
 std::tuple<int, int> map_int_zero_max(T current, T range_max, T range_min)
 {
     int int_max = std::numeric_limits<int>::max();
-
     auto type_range = range_max - range_min;
     double percentage = static_cast<double>(current - range_min) / static_cast<double>(type_range);
     int mapped_current = percentage * int_max;
@@ -84,7 +84,7 @@ void ProgressDialog::setSkipButton(bool present, QString label)
 void ProgressDialog::on_skipButton_clicked(bool checked)
 {
     Q_UNUSED(checked);
-    if (ui->skipButton->isEnabled())  // prevent other triggers from aborting
+    if (ui->skipButton->isEnabled())
         m_task->abort();
 }
 
@@ -100,28 +100,32 @@ void ProgressDialog::updateSize(bool recenterParent)
 {
     QSize lastSize = this->size();
     QPoint lastPos = this->pos();
+
     int minHeight = ui->globalStatusDetailsLabel->minimumSize().height() + (ui->verticalLayout->spacing() * 2);
     minHeight += ui->globalProgressBar->minimumSize().height() + ui->verticalLayout->spacing();
+
     if (!ui->taskProgressScrollArea->isHidden())
         minHeight += ui->taskProgressScrollArea->minimumSizeHint().height() + ui->verticalLayout->spacing();
+
     if (ui->skipButton->isVisible())
         minHeight += ui->skipButton->height() + ui->verticalLayout->spacing();
-    minHeight = std::max(minHeight, 60);
-    QSize minSize = QSize(480, minHeight);
 
+    minHeight = std::max(minHeight, 60);
+
+    QSize minSize = QSize(480, minHeight);
     setMinimumSize(minSize);
     adjustSize();
 
     QSize newSize = this->size();
-    // if the current window is a different size
+
     auto parent = this->parentWidget();
+
     if (recenterParent && parent) {
         auto newX = std::max(0, parent->x() + ((parent->width() - newSize.width()) / 2));
         auto newY = std::max(0, parent->y() + ((parent->height() - newSize.height()) / 2));
         this->move(newX, newY);
     } else if (lastSize != newSize) {
-        // center on old position after resize
-        QSize sizeDiff = lastSize - newSize;  // last size was smaller, the results should be negative
+        QSize sizeDiff = lastSize - newSize;
         auto newX = std::max(0, lastPos.x() + (sizeDiff.width() / 2));
         auto newY = std::max(0, lastPos.y() + (sizeDiff.height() / 2));
         this->move(newX, newY);
@@ -138,11 +142,11 @@ int ProgressDialog::execWithTask(Task* task)
     }
 
     QDialog::DialogCode result{};
+
     if (handleImmediateResult(result)) {
         return result;
     }
 
-    // Connect signals.
     this->m_taskConnections.push_back(connect(task, &Task::started, this, &ProgressDialog::onTaskStarted));
     this->m_taskConnections.push_back(connect(task, &Task::failed, this, &ProgressDialog::onTaskFailed));
     this->m_taskConnections.push_back(connect(task, &Task::succeeded, this, &ProgressDialog::onTaskSucceeded));
@@ -158,7 +162,6 @@ int ProgressDialog::execWithTask(Task* task)
     ui->taskProgressScrollArea->setHidden(!m_is_multi_step);
     updateSize();
 
-    // It's a good idea to start the task after we entered the dialog's event loop :^)
     if (!task->isRunning()) {
         QMetaObject::invokeMethod(task, &Task::start, Qt::QueuedConnection);
     } else {
@@ -169,12 +172,12 @@ int ProgressDialog::execWithTask(Task* task)
     return QDialog::exec();
 }
 
-// TODO: only provide the unique_ptr overloads
 int ProgressDialog::execWithTask(std::unique_ptr<Task>&& task)
 {
     connect(this, &ProgressDialog::destroyed, task.get(), &Task::deleteLater);
     return execWithTask(task.release());
 }
+
 int ProgressDialog::execWithTask(std::unique_ptr<Task>& task)
 {
     connect(this, &ProgressDialog::destroyed, task.get(), &Task::deleteLater);
@@ -191,6 +194,7 @@ bool ProgressDialog::handleImmediateResult(QDialog::DialogCode& result)
         }
         return true;
     }
+
     return false;
 }
 
@@ -217,6 +221,7 @@ void ProgressDialog::changeStatus([[maybe_unused]] const QString& status)
 {
     ui->globalStatusLabel->setText(m_task->getStatus());
     ui->globalStatusLabel->adjustSize();
+
     ui->globalStatusDetailsLabel->setText(m_task->getDetails());
     ui->globalStatusDetailsLabel->adjustSize();
 
@@ -233,6 +238,7 @@ void ProgressDialog::addTaskProgress(TaskStepProgress const& progress)
 void ProgressDialog::changeStepProgress(TaskStepProgress const& task_progress)
 {
     m_is_multi_step = true;
+
     if (ui->taskProgressScrollArea->isHidden()) {
         ui->taskProgressScrollArea->setHidden(false);
         updateSize();
@@ -240,9 +246,12 @@ void ProgressDialog::changeStepProgress(TaskStepProgress const& task_progress)
 
     if (!taskProgress.contains(task_progress.uid))
         addTaskProgress(task_progress);
+
     auto task_bar = taskProgress.value(task_progress.uid);
 
-    auto const [mapped_current, mapped_total] = map_int_zero_max<qint64>(task_progress.current, task_progress.total, 0);
+    auto const [mapped_current, mapped_total] =
+        map_int_zero_max<qint64>(task_progress.current, task_progress.total, 0);
+
     if (task_progress.total <= 0) {
         task_bar->setRange(0, 0);
     } else {
@@ -275,6 +284,7 @@ void ProgressDialog::keyPressEvent(QKeyEvent* e)
             return;
         }
     }
+
     QDialog::keyPressEvent(e);
 }
 

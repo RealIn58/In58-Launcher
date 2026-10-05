@@ -60,6 +60,11 @@
 #include "ui/pages/global/APIPage.h"
 #include "ui/pages/global/AccountListPage.h"
 #include "ui/pages/global/AppearancePage.h"
+
+#include <QCoreApplication>
+#include <QImageReader>
+#include <QDebug>
+#include <QMessageBox>
 #include "ui/pages/global/ExternalToolsPage.h"
 #include "ui/pages/global/JavaPage.h"
 #include "ui/pages/global/LanguagePage.h"
@@ -85,6 +90,7 @@
 
 #include <iostream>
 #include <mutex>
+#include <cstdlib>
 
 #include <QAccessible>
 #include <QCommandLineParser>
@@ -301,6 +307,12 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
     setApplicationVersion(BuildConfig.printableVersionString() + "\n" + BuildConfig.GIT_COMMIT);
     setDesktopFileName(BuildConfig.LAUNCHER_APPID);
     m_startTime = QDateTime::currentDateTime();
+
+    // Ensure WebP image format plugin is loaded
+    QString pluginPath = QCoreApplication::applicationDirPath() + "/imageformats";
+    QCoreApplication::addLibraryPath(pluginPath);
+    qDebug() << "Application: Added plugin path:" << pluginPath;
+    qDebug() << "Application: Supported image formats:" << QImageReader::supportedImageFormats();
 
     // Don't quit on hiding the last window
     this->setQuitOnLastWindowClosed(false);
@@ -576,7 +588,9 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 
         qInfo() << "<> Log initialized.";
     }
-
+      if (m_discordPresence.initialize()) {
+        m_discordPresence.setLauncherActivity();
+      }
     {
         auto migrated = handleDataMigration(
             dataPath, FS::PathCombine(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), "../../PolyMC"), "PolyMC",
@@ -641,7 +655,6 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         // Theming
         m_settings->registerSetting("IconTheme", QString());
         m_settings->registerSetting("ApplicationTheme", QString());
-        m_settings->registerSetting("BackgroundCat", QString("kitteh"));
 
         // Remembered state
         m_settings->registerSetting("LastUsedGroupForNewInstance", QString());
@@ -788,11 +801,6 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         // Custom Commands
         m_settings->registerSetting({ "PreLaunchCommand", "PreLaunchCmd" }, "");
         m_settings->registerSetting({ "PostExitCommand", "PostExitCmd" }, "");
-
-        // The cat
-        m_settings->registerSetting("TheCat", false);
-        m_settings->registerSetting("CatOpacity", 100);
-        m_settings->registerSetting("CatFit", "fit");
 
         m_settings->registerSetting("StatusBarVisible", true);
 
@@ -1013,10 +1021,66 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         qInfo() << "<> Cache initialized.";
     }
 
+
+
+    // Copy translation files from executable directory to AppData (before translation system initialized)
+    {
+        QString appDirPath = QCoreApplication::applicationDirPath();
+        QString destTranslationsPath = FS::PathCombine(dataPath, "translations");
+
+        QDir destDir(destTranslationsPath);
+        if (!destDir.exists()) {
+            destDir.mkpath(".");  // Qt6 requires argument
+        }
+
+        // Copy from launcher_translations directory (Launcher translations) - ONLY copy launcher translations
+        {
+            QString sourceLauncherTranslationsPath = FS::PathCombine(appDirPath, "launcher_translations");
+            QDir sourceDir(sourceLauncherTranslationsPath);
+            if (sourceDir.exists()) {
+                QStringList filters;
+                filters << "*.qm";
+                sourceDir.setNameFilters(filters);
+                sourceDir.setSorting(QDir::Name);
+                
+                QFileInfoList fileList = sourceDir.entryInfoList();
+                qDebug() << "Found" << fileList.size() << "launcher translation files to copy";
+                
+                for (const QFileInfo& fileInfo : fileList) {
+                    QString sourceFile = fileInfo.absoluteFilePath();
+                    QString destFile = FS::PathCombine(destTranslationsPath, fileInfo.fileName());
+                    
+                    // Check if destination file already exists and is same size
+                    bool needCopy = true;
+                    if (QFile::exists(destFile)) {
+                        QFileInfo sourceInfo(sourceFile);
+                        QFileInfo destInfo(destFile);
+                        if (sourceInfo.size() == destInfo.size() && sourceInfo.lastModified() <= destInfo.lastModified()) {
+                            needCopy = false;
+                        }
+                    }
+                    
+                    if (needCopy) {
+                        if (QFile::copy(sourceFile, destFile)) {
+                            qDebug() << "Copied launcher translation file:" << fileInfo.fileName();
+                        } else {
+                            qWarning() << "Failed to copy launcher translation file:" << fileInfo.fileName();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // load translations
     {
         m_translations.reset(new TranslationsModel("translations"));
-        m_translations->downloadIndex();
+        auto bcp47Name = m_settings->get("Language").toString();
+        
+        // Reload local files to detect newly copied translation files
+        m_translations->reloadLocalFiles();
+        
+        m_translations->selectLanguage(bcp47Name);
         qInfo() << "Your language is" << m_translations->selectedLanguage();
         qInfo() << "<> Translations loaded.";
     }
@@ -1226,20 +1290,21 @@ bool Application::createSetupWizard()
     bool pasteInterventionRequired = settings()->get("PastebinURL") != "";
     bool validWidgets = m_themeManager->isValidApplicationTheme(settings()->get("ApplicationTheme").toString());
     bool validIcons = m_themeManager->isValidIconTheme(settings()->get("IconTheme").toString());
+    // 계정이 있으면 위저드 표시 안함
     bool login = !m_accounts->anyAccountIsValid() && capabilities() & Application::SupportsMSA;
     bool themeInterventionRequired = !validWidgets || !validIcons;
     bool wizardRequired = javaRequired || languageRequired || pasteInterventionRequired || themeInterventionRequired || askjava || login;
+    
+    qDebug() << "Accounts count:" << m_accounts->count();
+    qDebug() << "Login wizard required:" << login;
+    qDebug() << "Wizard required:" << wizardRequired;
     if (wizardRequired) {
         // set default theme after going into theme wizard
         if (!validIcons)
-            settings()->set("IconTheme", QString("pe_colored"));
+            settings()->set("IconTheme", QString("flat_white"));
         if (!validWidgets) {
-#if defined(Q_OS_WIN32) && QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
-            const QString style =
-                QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark ? QStringLiteral("dark") : QStringLiteral("bright");
-#else
-            const QString style = QStringLiteral("system");
-#endif
+            // 모든 운영체제에서 윈도우 11 테마를 기본으로 설정
+            const QString style = QStringLiteral("windows11");
 
             settings()->set("ApplicationTheme", style);
         }
@@ -1322,6 +1387,21 @@ bool Application::event(QEvent* event)
 void Application::setupWizardFinished(int status)
 {
     qDebug() << "Wizard result =" << status;
+    
+    // 위저드가 취소되면(X 버튼) 런처 종료
+    if (status == QDialog::Rejected) {
+        qDebug() << "Wizard cancelled, exiting launcher";
+        std::exit(0);
+    }
+    
+    // 계정이 없으면 메시지 표시 후 런처 실행 중지
+    if (!m_accounts->anyAccountIsValid()) {
+        qDebug() << "No valid account, showing message";
+        QMessageBox::warning(nullptr, "", "You cannot use the launcher without an account. Please add an account.");
+        return; // 런처 실행 중지
+    }
+    
+    // 계정이 있으면 런처 계속 실행
     performMainStartupAction();
 }
 
@@ -1499,7 +1579,7 @@ JavaInstallList* Application::javalist()
 
 QIcon Application::logo()
 {
-    return QIcon(":/" + BuildConfig.LAUNCHER_SVGFILENAME);
+    return QIcon(":/launcher-icon.ico");
 }
 
 bool Application::openJsonEditor(const QString& filename)

@@ -343,6 +343,10 @@ std::optional<QIcon> ResourceModel::getIcon(QModelIndex& index, const QUrl& url)
         return { pixmap };
     }
 
+    if (url.isEmpty()) {
+        return {};
+    }
+
     if (!m_current_icon_job) {
         m_current_icon_job.reset(new NetJob("IconJob", APPLICATION->network()));
         m_current_icon_job->setAskRetry(false);
@@ -352,6 +356,19 @@ std::optional<QIcon> ResourceModel::getIcon(QModelIndex& index, const QUrl& url)
         return {};
     }
     if (m_failed_icon_actions.contains(url)) {
+        // Check if we actually have a cached file - if so, try to use it even if download failed before
+        auto cacheEntry = APPLICATION->metacache()->resolveEntry(
+            metaEntryBase(),
+            QString("logos/%1").arg(QString(QCryptographicHash::hash(url.toEncoded(), QCryptographicHash::Algorithm::Sha1).toHex())));
+        if (QFile::exists(cacheEntry->getFullPath())) {
+            // Try to load from cache even if marked as failed
+            auto icon = QIcon(cacheEntry->getFullPath());
+            if (!icon.isNull()) {
+                m_failed_icon_actions.remove(url); // Remove from failed list since we have it cached
+                return icon;
+            }
+        }
+        // Don't retry failed downloads for now to avoid infinite loops
         return {};
     }
 
@@ -369,9 +386,10 @@ std::optional<QIcon> ResourceModel::getIcon(QModelIndex& index, const QUrl& url)
 
         emit dataChanged(index, index, { Qt::DecorationRole });
     });
-    connect(iconFetchAction.get(), &Task::failed, this, [this, url] {
+    connect(iconFetchAction.get(), &Task::failed, this, [this, url, index] {
         m_currently_running_icon_actions.remove(url);
         m_failed_icon_actions.insert(url);
+        emit dataChanged(index, index, { Qt::DecorationRole });
     });
 
     m_currently_running_icon_actions.insert(url);

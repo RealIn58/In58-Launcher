@@ -27,7 +27,6 @@
 #include <QStyleFactory>
 #include "Exception.h"
 #include "ui/themes/BrightTheme.h"
-#include "ui/themes/CatPack.h"
 #include "ui/themes/CustomTheme.h"
 #include "ui/themes/DarkTheme.h"
 #include "ui/themes/SystemTheme.h"
@@ -40,15 +39,13 @@ ThemeManager::ThemeManager()
     QIcon::setFallbackThemeName(QIcon::themeName());
     QIcon::setThemeSearchPaths(QIcon::themeSearchPaths() << m_iconThemeFolder.path());
 
-    themeDebugLog() << "Determining System Widget Theme...";
-    const auto& style = QApplication::style();
-    m_defaultStyle = style->objectName();
-    themeDebugLog() << "System theme seems to be:" << m_defaultStyle;
+    // 시스템 테마 감지 무시하고 항상 다크 테마 기본으로 설정
+    m_defaultStyle = "windows11";
+    themeDebugLog() << "Theme forced to windows11 (dark mode)";
 
     m_defaultPalette = QApplication::palette();
 
     initializeThemes();
-    initializeCatPacks();
 }
 
 ThemeManager::~ThemeManager()
@@ -113,69 +110,17 @@ void ThemeManager::initializeIcons()
         themeDebugLog() << "Loaded Built-In Icon Theme" << id;
     }
 
-    if (!m_iconThemeFolder.mkpath("."))
-        themeWarningLog() << "Couldn't create icon theme folder";
-    themeDebugLog() << "Icon Theme Folder Path:" << m_iconThemeFolder.absolutePath();
-
-    QDirIterator directoryIterator(m_iconThemeFolder.path(), QDir::Dirs | QDir::NoDotAndDotDot);
-    while (directoryIterator.hasNext()) {
-        QDir dir(directoryIterator.next());
-        IconTheme theme(dir.dirName(), dir.path());
-        if (!theme.load())
-            continue;
-
-        addIconTheme(std::move(theme));
-        themeDebugLog() << "Loaded Custom Icon Theme from" << dir.path();
-    }
-
     themeDebugLog() << "<> Icon themes initialized.";
 }
 
 void ThemeManager::initializeWidgets()
 {
     themeDebugLog() << "<> Initializing Widget Themes";
-    themeDebugLog() << "Loading Built-in Theme:" << addTheme(std::make_unique<SystemTheme>(m_defaultStyle, m_defaultPalette, true));
-    auto darkThemeId = addTheme(std::make_unique<DarkTheme>());
-    themeDebugLog() << "Loading Built-in Theme:" << darkThemeId;
-    themeDebugLog() << "Loading Built-in Theme:" << addTheme(std::make_unique<BrightTheme>());
-
-    themeDebugLog() << "<> Initializing System Widget Themes";
-    QStringList styles = QStyleFactory::keys();
-    for (auto& st : styles) {
 #ifdef Q_OS_WINDOWS
-        if (QSysInfo::productVersion() != "11" && st == "windows11") {
-            continue;
-        }
+    themeDebugLog() << "Loading built-in theme:" << addTheme(std::make_unique<SystemTheme>("windows11", m_defaultPalette, false));
+#else
+    themeDebugLog() << "Loading built-in theme:" << addTheme(std::make_unique<SystemTheme>(m_defaultStyle, m_defaultPalette, true));
 #endif
-        themeDebugLog() << "Loading System Theme:" << addTheme(std::make_unique<SystemTheme>(st, m_defaultPalette, false));
-    }
-
-    // TODO: need some way to differentiate same name themes in different subdirectories
-    //  (maybe smaller grey text next to theme name in dropdown?)
-
-    if (!m_applicationThemeFolder.mkpath("."))
-        themeWarningLog() << "Couldn't create theme folder";
-    themeDebugLog() << "Theme Folder Path:" << m_applicationThemeFolder.absolutePath();
-
-    QDirIterator directoryIterator(m_applicationThemeFolder.path(), QDir::Dirs | QDir::NoDotAndDotDot);
-    while (directoryIterator.hasNext()) {
-        QDir dir(directoryIterator.next());
-        QFileInfo themeJson(dir.absoluteFilePath("theme.json"));
-        if (themeJson.exists()) {
-            // Load "theme.json" based themes
-            themeDebugLog() << "Loading JSON Theme from:" << themeJson.absoluteFilePath();
-            addTheme(std::make_unique<CustomTheme>(getTheme(darkThemeId), themeJson, true));
-        } else {
-            // Load pure QSS Themes
-            QDirIterator stylesheetFileIterator(dir.absoluteFilePath(""), { "*.qss", "*.css" }, QDir::Files);
-            while (stylesheetFileIterator.hasNext()) {
-                QFile customThemeFile(stylesheetFileIterator.next());
-                QFileInfo customThemeFileInfo(customThemeFile);
-                themeDebugLog() << "Loading QSS Theme from:" << customThemeFileInfo.absoluteFilePath();
-                addTheme(std::make_unique<CustomTheme>(getTheme(darkThemeId), customThemeFileInfo, false));
-            }
-        }
-    }
 
     themeDebugLog() << "<> Widget themes initialized.";
 }
@@ -206,16 +151,6 @@ QList<ITheme*> ThemeManager::getValidApplicationThemes()
     return ret;
 }
 
-QList<CatPack*> ThemeManager::getValidCatPacks()
-{
-    QList<CatPack*> ret;
-    ret.reserve(m_catPacks.size());
-    for (auto&& [id, theme] : m_catPacks) {
-        ret.append(theme.get());
-    }
-    return ret;
-}
-
 bool ThemeManager::isValidIconTheme(const QString& id)
 {
     return !id.isEmpty() && m_icons.find(id) != m_icons.end();
@@ -234,11 +169,6 @@ QDir ThemeManager::getIconThemesFolder()
 QDir ThemeManager::getApplicationThemesFolder()
 {
     return m_applicationThemeFolder;
-}
-
-QDir ThemeManager::getCatPacksFolder()
-{
-    return m_catPacksFolder;
 }
 
 void ThemeManager::setIconTheme(const QString& name)
@@ -280,84 +210,10 @@ void ThemeManager::applyCurrentlySelectedTheme(bool initial)
     themeDebugLog() << "<> Application theme set.";
 }
 
-QString ThemeManager::getCatPack(QString catName)
-{
-    auto catIter = m_catPacks.find(!catName.isEmpty() ? catName : APPLICATION->settings()->get("BackgroundCat").toString());
-    if (catIter != m_catPacks.end()) {
-        auto& catPack = catIter->second;
-        themeDebugLog() << "applying catpack" << catPack->id();
-        return catPack->path();
-    } else {
-        themeWarningLog() << "Tried to get invalid catPack:" << catName;
-    }
-
-    return m_catPacks.begin()->second->path();
-}
-
-QString ThemeManager::addCatPack(std::unique_ptr<CatPack> catPack)
-{
-    QString id = catPack->id();
-    if (m_catPacks.find(id) == m_catPacks.end())
-        m_catPacks.emplace(id, std::move(catPack));
-    else
-        themeWarningLog() << "CatPack(" << id << ") not added to prevent id duplication";
-    return id;
-}
-
-void ThemeManager::initializeCatPacks()
-{
-    QList<std::pair<QString, QString>> defaultCats{ { "kitteh", QObject::tr("Background Cat (from MultiMC)") },
-                                                    { "rory", QObject::tr("Rory ID 11 (drawn by Ashtaka)") },
-                                                    { "rory-flat", QObject::tr("Rory ID 11 (flat edition, drawn by Ashtaka)") },
-                                                    { "teawie", QObject::tr("Teawie (drawn by SympathyTea)") } };
-    for (auto [id, name] : defaultCats) {
-        addCatPack(std::unique_ptr<CatPack>(new BasicCatPack(id, name)));
-    }
-    if (!m_catPacksFolder.mkpath("."))
-        themeWarningLog() << "Couldn't create catpacks folder";
-    themeDebugLog() << "CatPacks Folder Path:" << m_catPacksFolder.absolutePath();
-
-    QStringList supportedImageFormats;
-    for (auto format : QImageReader::supportedImageFormats()) {
-        supportedImageFormats.append("*." + format);
-    }
-    auto loadFiles = [this, supportedImageFormats](QDir dir) {
-        // Load image files directly
-        QDirIterator ImageFileIterator(dir.absoluteFilePath(""), supportedImageFormats, QDir::Files);
-        while (ImageFileIterator.hasNext()) {
-            QFile customCatFile(ImageFileIterator.next());
-            QFileInfo customCatFileInfo(customCatFile);
-            themeDebugLog() << "Loading CatPack from:" << customCatFileInfo.absoluteFilePath();
-            addCatPack(std::unique_ptr<CatPack>(new FileCatPack(customCatFileInfo)));
-        }
-    };
-
-    loadFiles(m_catPacksFolder);
-
-    QDirIterator directoryIterator(m_catPacksFolder.path(), QDir::Dirs | QDir::NoDotAndDotDot);
-    while (directoryIterator.hasNext()) {
-        QDir dir(directoryIterator.next());
-        QFileInfo manifest(dir.absoluteFilePath("catpack.json"));
-        if (manifest.isFile()) {
-            try {
-                // Load background manifest
-                themeDebugLog() << "Loading background manifest from:" << manifest.absoluteFilePath();
-                addCatPack(std::unique_ptr<CatPack>(new JsonCatPack(manifest)));
-            } catch (const Exception& e) {
-                themeWarningLog() << "Couldn't load catpack json:" << e.cause();
-            }
-        } else {
-            loadFiles(dir);
-        }
-    }
-}
-
 void ThemeManager::refresh()
 {
     m_themes.clear();
     m_icons.clear();
-    m_catPacks.clear();
 
     initializeThemes();
-    initializeCatPacks();
 }

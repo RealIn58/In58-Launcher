@@ -122,12 +122,12 @@ MSAStep::MSAStep(AccountData* data, bool silent) : AuthStep(data), m_silent(sile
     <noscript>
       <meta http-equiv="Refresh" content="0; URL=%1" />
     </noscript>
-    Login Successful, redirecting...
+    Login Successful...
     <script>
-      window.location.replace("%1");
+      // Redirect removed - no LOGIN_CALLBACK_URL
     </script>
     )XXX")
-                                          .arg(BuildConfig.LOGIN_CALLBACK_URL));
+                                          .arg(""));
         m_oauth2.setReplyHandler(replyHandler);
     } else {
         m_oauth2.setReplyHandler(new CustomOAuthOobReplyHandler(this));

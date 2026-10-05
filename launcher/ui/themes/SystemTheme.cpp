@@ -64,7 +64,6 @@ void SystemTheme::apply(bool initial)
     // See S_NATIVE_STYLES comment
     if (initial && S_NATIVE_STYLES.contains(m_themeName)) {
         QApplication::setStyle(new HintOverrideProxyStyle(QStyleFactory::create(qtTheme())));
-        return;
     }
 
     ITheme::apply(initial);
@@ -82,7 +81,7 @@ QString SystemTheme::name()
     } else if (m_themeName.toLower() == "windows") {
         return QObject::tr("Windows 9x");
     } else if (m_themeName.toLower() == "windows11") {
-        return QObject::tr("Windows 11");
+        return QObject::tr("Default");
     } else if (m_themeName.toLower() == "system") {
         return QObject::tr("System");
     } else {
@@ -114,6 +113,19 @@ QString SystemTheme::qtTheme()
 
 QPalette SystemTheme::colorScheme()
 {
+    QPalette darkPalette = m_colorPalette;
+    
+    // 기본 테마를 더 어둡게 수정
+    darkPalette.setColor(QPalette::Window, QColor(15, 15, 15));
+    darkPalette.setColor(QPalette::Base, QColor(10, 10, 10));
+    darkPalette.setColor(QPalette::AlternateBase, QColor(12, 12, 12));
+    darkPalette.setColor(QPalette::Button, QColor(13, 13, 13));
+    
+    // 기본 테마에서도 어두운 회색 적용
+    if (S_NATIVE_STYLES.contains(m_themeName)) {
+        return darkPalette;
+    }
+    
     return m_colorPalette;
 }
 
@@ -129,10 +141,10 @@ double SystemTheme::fadeAmount()
 
 QColor SystemTheme::fadeColor()
 {
-    return QColor(128, 128, 128);
+    return QColor(10, 10, 10); // 더 어두운 회색
 }
 
 bool SystemTheme::hasStyleSheet()
 {
-    return false;
+    return false;  // Disable stylesheet
 }

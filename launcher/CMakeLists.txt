@@ -1,5 +1,14 @@
 project(application)
 
+set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+
+add_subdirectory(
+    ${CMAKE_CURRENT_SOURCE_DIR}/../libraries/discord-rpc
+    ${CMAKE_CURRENT_BINARY_DIR}/discord-rpc
+    EXCLUDE_FROM_ALL
+)
+
 ################################ FILES ################################
 
 ######## Sources and headers ########
@@ -271,6 +280,8 @@ set(MINECRAFT_SOURCES
     minecraft/launch/ExtractNatives.h
     minecraft/launch/LauncherPartLaunch.cpp
     minecraft/launch/LauncherPartLaunch.h
+    minecraft/launch/ClientBranding.cpp
+    minecraft/launch/ClientBranding.h
     minecraft/launch/MinecraftTarget.cpp
     minecraft/launch/MinecraftTarget.h
     minecraft/launch/PrintInstanceInfo.cpp
@@ -760,6 +771,11 @@ if(KDE_INSTALL_LOGGINGCATEGORIESDIR)  # only install if there is a standard path
     )
 endif()
 
+set(DISCORD_SOURCES
+    discord/DiscordPresence.h
+    discord/DiscordPresence.cpp
+)
+
 ################################ COMPILE ################################
 
 set(LOGIC_SOURCES
@@ -784,6 +800,7 @@ set(LOGIC_SOURCES
     ${PACKWIZ_SOURCES}
     ${TECHNIC_SOURCES}
     ${ATLAUNCHER_SOURCES}
+    ${DISCORD_SOURCES}
 )
 
 if(APPLE AND Launcher_ENABLE_UPDATER)
@@ -883,10 +900,6 @@ SET(LAUNCHER_SOURCES
     ui/themes/IconTheme.h
     ui/themes/ThemeManager.cpp
     ui/themes/ThemeManager.h
-    ui/themes/CatPack.cpp
-    ui/themes/CatPack.h
-    ui/themes/CatPainter.cpp
-    ui/themes/CatPainter.h
 
     # Processes
     LaunchMode.h
@@ -1212,15 +1225,6 @@ endif()
 qt_add_resources(LAUNCHER_RESOURCES
     resources/backgrounds/backgrounds.qrc
     resources/multimc/multimc.qrc
-    resources/pe_dark/pe_dark.qrc
-    resources/pe_light/pe_light.qrc
-    resources/pe_colored/pe_colored.qrc
-    resources/pe_blue/pe_blue.qrc
-    resources/breeze_dark/breeze_dark.qrc
-    resources/breeze_light/breeze_light.qrc
-    resources/OSX/OSX.qrc
-    resources/iOS/iOS.qrc
-    resources/flat/flat.qrc
     resources/flat_white/flat_white.qrc
     resources/documents/documents.qrc
     resources/shaders/shaders.qrc
@@ -1261,6 +1265,7 @@ target_link_libraries(Launcher_logic
     qdcss
     BuildConfig
     Qt${QT_VERSION_MAJOR}::Widgets
+    discord-rpc
 )
 
 if(TARGET PkgConfig::libqrencode)
@@ -1333,11 +1338,33 @@ endif()
 
 add_executable(${Launcher_Name} MACOSX_BUNDLE WIN32 main.cpp ${LAUNCHER_RCS})
 
+add_custom_command(
+    TARGET ${Launcher_Name}
+    POST_BUILD
+
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+        "${CMAKE_CURRENT_BINARY_DIR}/resources"
+
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources/In58Client.ico"
+        "${CMAKE_CURRENT_BINARY_DIR}/resources/In58Client.ico"
+)
+
 if(${Launcher_USE_PCH})
     target_precompile_headers(${Launcher_Name} REUSE_FROM Launcher_logic)
 endif()
 
 target_link_libraries(${Launcher_Name} Launcher_logic)
+
+# Copy WebP plugin DLL after build
+if(WIN32 AND QT_VERSION_MAJOR EQUAL 6)
+    add_custom_command(TARGET ${Launcher_Name} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${QT_PLUGINS_DIR}/imageformats"
+            "$<TARGET_FILE_DIR:${Launcher_Name}>/imageformats"
+        COMMENT "Copying Qt image format plugins (including WebP) to output directory"
+    )
+endif()
 
 if(DEFINED Launcher_APP_BINARY_NAME)
     set_target_properties(${Launcher_Name} PROPERTIES OUTPUT_NAME "${Launcher_APP_BINARY_NAME}")
@@ -1350,6 +1377,45 @@ if(DEFINED Launcher_APP_BINARY_DEFS)
     target_compile_definitions(${Launcher_Name} PRIVATE ${Launcher_APP_BINARY_DEFS})
     target_compile_definitions(Launcher_logic PRIVATE ${Launcher_APP_BINARY_DEFS})
 endif()
+
+# Build the bundled Korean translation from its TS source. Keeping the QM file
+# generated makes newly added UI strings (such as the language-folder button)
+# available immediately after a normal CMake build.
+set(LAUNCHER_KOREAN_TS "${CMAKE_CURRENT_SOURCE_DIR}/translations/ko.ts")
+set(LAUNCHER_KOREAN_QM "${CMAKE_CURRENT_BINARY_DIR}/launcher_translations/mmc_ko.qm")
+add_custom_command(
+    OUTPUT "${LAUNCHER_KOREAN_QM}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/launcher_translations"
+    COMMAND $<TARGET_FILE:Qt${QT_VERSION_MAJOR}::lrelease> "${LAUNCHER_KOREAN_TS}" -qm "${LAUNCHER_KOREAN_QM}"
+    DEPENDS "${LAUNCHER_KOREAN_TS}"
+    COMMENT "Compiling Korean launcher translation"
+)
+add_custom_target(LauncherKoreanTranslation DEPENDS "${LAUNCHER_KOREAN_QM}")
+add_dependencies(${Launcher_Name} LauncherKoreanTranslation)
+
+add_custom_command(TARGET ${Launcher_Name} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${Launcher_Name}>/launcher_translations"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${LAUNCHER_KOREAN_QM}"
+        "$<TARGET_FILE_DIR:${Launcher_Name}>/launcher_translations/mmc_ko.qm"
+    COMMENT "Copying Korean launcher translation to build output"
+)
+
+# Automatic windeployqt deployment for Windows
+if(WIN32 AND QT_VERSION_MAJOR EQUAL 6)
+    find_program(WINDEPLOYQT_EXECUTABLE windeployqt HINTS "${Qt6_DIR}/../../../bin" "${Qt6_DIR}/../bin")
+    if(WINDEPLOYQT_EXECUTABLE)
+        add_custom_command(TARGET ${Launcher_Name} POST_BUILD
+            COMMAND ${WINDEPLOYQT_EXECUTABLE} --release --compiler-runtime "$<TARGET_FILE:${Launcher_Name}>"
+            COMMENT "Running windeployqt to deploy Qt dependencies"
+        )
+    endif()
+endif()
+
+install(FILES "${LAUNCHER_KOREAN_QM}"
+    DESTINATION ${BINARY_DEST_DIR}/launcher_translations
+    COMPONENT Runtime
+)
 
 install(TARGETS ${Launcher_Name}
     RUNTIME_DEPENDENCY_SET LAUNCHER_DEPENDENCY_SET
@@ -1481,11 +1547,15 @@ endif()
 # Set basic compiler warning/error flags for all targets
 get_property(Launcher_TARGETS DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY BUILDSYSTEM_TARGETS)
 foreach(target ${Launcher_TARGETS})
-    message(STATUS "Enabling all warnings as errors for target '${target}'")
-    if (CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-        target_compile_options(${target} PRIVATE /W4 /WX /permissive-)
-    else()
-        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    # Only apply compile options to compilable targets (skip interface libraries, custom targets, etc.)
+    get_target_property(target_type ${target} TYPE)
+    if(NOT target_type STREQUAL "INTERFACE_LIBRARY" AND NOT target_type STREQUAL "UTILITY" AND NOT target_type STREQUAL "GLOBAL_TARGET")
+        message(STATUS "Enabling all warnings as errors for target '${target}'")
+        if (CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+            target_compile_options(${target} PRIVATE /W4 /WX /permissive-)
+        else()
+            target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        endif()
     endif()
 endforeach()
 
@@ -1617,3 +1687,7 @@ if(CLANG_FORMAT)
 else()
     message(WARNING "Unable to find `clang-format`. Not creating custom target")
 endif()
+
+target_include_directories(Launcher_logic PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../libraries/discord-rpc/include
+)

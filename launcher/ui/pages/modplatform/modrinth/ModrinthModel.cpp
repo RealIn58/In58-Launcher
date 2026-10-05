@@ -47,6 +47,10 @@
 #include "net/ApiDownload.h"
 
 #include <QMessageBox>
+#include <QImageReader>
+#include <QFileInfo>
+#include <QFile>
+#include <QDir>
 #include <memory>
 
 namespace Modrinth {
@@ -189,6 +193,9 @@ void ModpackListModel::refresh()
         return;
     }
 
+    // Clear failed logos to allow retry
+    m_failedLogos.clear();
+    
     beginResetModel();
     m_modpacks.clear();
     endResetModel();
@@ -248,9 +255,12 @@ void ModpackListModel::getLogo(const QString& logo, const QString& logoUrl, Logo
 void ModpackListModel::requestLogo(QString logo, QString url)
 {
     if (m_loadingLogos.contains(logo) || m_failedLogos.contains(logo) || url.isEmpty()) {
+        qDebug() << "ModrinthModel: Skipping logo download for" << logo << "- already loading, failed, or empty URL";
         return;
     }
 
+    qDebug() << "ModrinthModel: Requesting logo download for" << logo << "from" << url;
+    
     MetaEntryPtr entry = APPLICATION->metacache()->resolveEntry(m_parent->metaEntryBase(), QString("logos/%1").arg(logo));
     auto job = new NetJob(QString("%1 Icon Download %2").arg(m_parent->debugName()).arg(logo), APPLICATION->network());
     job->setAskRetry(false);
@@ -259,14 +269,43 @@ void ModpackListModel::requestLogo(QString logo, QString url)
     auto fullPath = entry->getFullPath();
     connect(job, &NetJob::succeeded, this, [this, logo, fullPath, job] {
         job->deleteLater();
-        emit logoLoaded(logo, QIcon(fullPath));
-        if (m_waitingCallbacks.contains(logo)) {
-            m_waitingCallbacks.value(logo)(fullPath);
+        
+        // Try to load the icon
+        QIcon icon;
+        QImage image(fullPath);
+        
+        if (!image.isNull()) {
+            icon = QIcon(QPixmap::fromImage(image));
+            qDebug() << "ModrinthModel: Successfully loaded icon for" << logo;
+            emit logoLoaded(logo, icon);
+            if (m_waitingCallbacks.contains(logo)) {
+                m_waitingCallbacks.value(logo)(fullPath);
+            }
+            return;
         }
+        
+        // Try QImageReader as a fallback for formats provided by Qt image plugins.
+        QImageReader webpReader(fullPath);
+        webpReader.setAutoTransform(true);
+        
+        QImage webpImage;
+        if (webpReader.read(&webpImage)) {
+            icon = QIcon(QPixmap::fromImage(webpImage));
+            emit logoLoaded(logo, icon);
+            if (m_waitingCallbacks.contains(logo)) {
+                m_waitingCallbacks.value(logo)(fullPath);
+            }
+            return;
+        }
+        
+        // If all attempts failed
+        qDebug() << "ModrinthModel: All attempts failed to load icon for" << logo;
+        emit logoFailed(logo);
     });
 
     connect(job, &NetJob::failed, this, [this, logo, job] {
         job->deleteLater();
+        qDebug() << "ModrinthModel: Failed to download logo for" << logo;
         emit logoFailed(logo);
     });
 
@@ -291,6 +330,12 @@ void ModpackListModel::logoFailed(QString logo)
 {
     m_failedLogos.append(logo);
     m_loadingLogos.removeAll(logo);
+    // Update UI to show placeholder icon
+    for (int i = 0; i < m_modpacks.size(); i++) {
+        if (m_modpacks[i]->logoName == logo) {
+            emit dataChanged(createIndex(i, 0), createIndex(i, 0), { Qt::DecorationRole });
+        }
+    }
 }
 
 void ModpackListModel::searchRequestFinished(QList<ModPlatform::IndexedPack::Ptr>& newList)

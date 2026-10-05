@@ -38,6 +38,7 @@
 #include "PageContainer.h"
 #include "BuildConfig.h"
 #include "PageContainer_p.h"
+#include "ui/pages/global/LanguagePage.h"
 
 #include <QDialogButtonBox>
 #include <QGridLayout>
@@ -206,6 +207,7 @@ void PageContainer::retranslate()
 
 void PageContainer::addButtons(QWidget* buttons)
 {
+    m_buttons = buttons;
     m_layout->addWidget(buttons, 2, 1, 1, 2);
 }
 

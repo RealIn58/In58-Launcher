@@ -48,6 +48,7 @@
 #include <QUrl>
 
 #include "QObjectPtr.h"
+#include "discord/DiscordPresence.h"
 
 #include "minecraft/auth/MinecraftAccount.h"
 
@@ -90,7 +91,6 @@ class Index;
 #endif
 #define APPLICATION (static_cast<Application*>(QCoreApplication::instance()))
 
-// Used for checking if is a test
 #if defined(APPLICATION_DYN)
 #undef APPLICATION_DYN
 #endif
@@ -168,13 +168,10 @@ class Application : public QApplication {
     QString getModrinthAPIToken();
     QString getUserAgent();
 
-    /// this is the root of the 'installation'. Used for automatic updates
     const QString& root() { return m_rootPath; }
 
-    /// the data path the application is using
     const QString& dataRoot() { return m_dataPath; }
 
-    /// the java installed path the application is using
     const QString javaPath();
 
     bool isPortable() { return m_portable; }
@@ -205,7 +202,6 @@ class Application : public QApplication {
     void updateAllowedChanged(bool status);
     void globalSettingsAboutToOpen();
     void globalSettingsApplied();
-    int currentCatChanged(int index);
 
     void oauthReplyRecieved(QVariantMap);
 
@@ -233,7 +229,6 @@ class Application : public QApplication {
     bool createSetupWizard();
     void performMainStartupAction();
 
-    // sets the fatal error message and m_status to Failed.
     void showFatalErrorMessage(const QString& title, const QString& content);
 
    private:
@@ -245,8 +240,15 @@ class Application : public QApplication {
     QHash<QString, int> m_qsaveResources;
     mutable QMutex m_qsaveResourcesMutex;
 
+public:
+    DiscordPresence& discordPresence()
+    {
+        return m_discordPresence;
+    }
+
    private:
     QDateTime m_startTime;
+    DiscordPresence m_discordPresence;
 
     std::unique_ptr<QNetworkAccessManager> m_network;
 
@@ -278,7 +280,6 @@ class Application : public QApplication {
     Qt::ApplicationState m_prevAppState = Qt::ApplicationInactive;
 #endif
 
-    // FIXME: attach to instances instead.
     struct InstanceXtras {
         InstanceWindow* window = nullptr;
         std::unique_ptr<LaunchController> controller;
@@ -286,18 +287,14 @@ class Application : public QApplication {
     std::map<QString, InstanceXtras> m_instanceExtras;
     mutable QMutex m_instanceExtrasMutex;
 
-    // main state variables
     size_t m_openWindows = 0;
     size_t m_runningInstances = 0;
     bool m_updateRunning = false;
 
-    // main window, if any
     MainWindow* m_mainWindow = nullptr;
 
-    // log window, if any
     ViewLogWindow* m_viewLogWindow = nullptr;
 
-    // peer launcher instance connector - used to implement single instance launcher and signalling
     LocalPeer* m_peerInstance = nullptr;
 
     SetupWizard* m_setupWizard = nullptr;

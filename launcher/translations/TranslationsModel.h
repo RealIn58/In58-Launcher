@@ -42,19 +42,19 @@ class TranslationsModel : public QAbstractListModel {
 
     void downloadIndex();
     void setUseSystemLocale(bool useSystemLocale) const;
+    void reloadLocalFiles();
 
    private:
     int columnCount(const QModelIndex& parent) const override;
 
     QList<Language>::Iterator findLanguage(const QString& key) const;
     std::optional<Language> findLanguageAsOptional(const QString& key) const;
-    void reloadLocalFiles();
     void downloadTranslation(const QString& key);
     void downloadNext();
 
    private slots:
     void indexReceived();
-    void indexFailed(const QString& reason) const;
+    void indexFailed(const QString& reason);
     void dlFailed(const QString& reason);
     void dlGood();
     void translationDirChanged(const QString& path);

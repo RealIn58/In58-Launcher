@@ -5,11 +5,15 @@
 #include <QLabel>
 #include <QTreeView>
 #include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QPushButton>
 #include "Application.h"
 #include "settings/SettingsObject.h"
 #include "BuildConfig.h"
 #include "settings/Setting.h"
 #include "translations/TranslationsModel.h"
+#include "FileSystem.h"
+#include "DesktopServices.h"
 
 LanguageSelectionWidget::LanguageSelectionWidget(QWidget* parent) : QWidget(parent)
 {
@@ -25,12 +29,28 @@ LanguageSelectionWidget::LanguageSelectionWidget(QWidget* parent) : QWidget(pare
     languageView->header()->setCascadingSectionResizes(true);
     languageView->header()->setStretchLastSection(false);
     verticalLayout->addWidget(languageView);
-    helpUsLabel = new QLabel(this);
-    helpUsLabel->setObjectName(QStringLiteral("helpUsLabel"));
-    helpUsLabel->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
-    helpUsLabel->setOpenExternalLinks(true);
-    helpUsLabel->setWordWrap(true);
-    verticalLayout->addWidget(helpUsLabel);
+
+    downloadLayout = new QHBoxLayout();
+    downloadLayout->setContentsMargins(0, 0, 0, 0);
+
+    downloadLabel = new QLabel(this);
+    downloadLabel->setObjectName(QStringLiteral("downloadLabel"));
+    downloadLabel->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
+    downloadLabel->setOpenExternalLinks(true);
+    downloadLabel->setWordWrap(false);
+    downloadLayout->addWidget(downloadLabel);
+
+    folderButton = new QPushButton(tr("Open Folder"), this);
+    folderButton->setMaximumWidth(100);
+    connect(folderButton, &QPushButton::clicked, [this]() {
+        const auto translationsPath = FS::PathCombine(APPLICATION->dataRoot(), "translations");
+        FS::ensureFolderPathExists(translationsPath);
+        DesktopServices::openPath(translationsPath);
+    });
+    downloadLayout->addWidget(folderButton);
+    downloadLayout->addStretch();
+
+    verticalLayout->addLayout(downloadLayout);
 
     formatCheckbox = new QCheckBox(this);
     formatCheckbox->setObjectName(QStringLiteral("formatCheckbox"));
@@ -60,10 +80,13 @@ QString LanguageSelectionWidget::getSelectedLanguageKey() const
 
 void LanguageSelectionWidget::retranslate()
 {
-    QString text = tr("Don't see your language or the quality is poor?<br/><a href=\"%1\">Help us with translations!</a>")
-                       .arg(BuildConfig.TRANSLATIONS_URL);
-    helpUsLabel->setText(text);
+    QString downloadText = tr("<a href=\"%1\">Download Translation File</a>")
+                           .arg(BuildConfig.TRANSLATIONS_URL);
+    downloadLabel->setText(downloadText);
     formatCheckbox->setText(tr("Use system regional standards"));
+    if (folderButton) {
+        folderButton->setText(tr("Open Folder"));
+    }
 }
 
 void LanguageSelectionWidget::languageRowChanged(const QModelIndex& current, const QModelIndex& previous)
@@ -73,8 +96,13 @@ void LanguageSelectionWidget::languageRowChanged(const QModelIndex& current, con
     }
     auto translations = APPLICATION->translations();
     QString key = translations->data(current, Qt::UserRole).toString();
-    translations->selectLanguage(key);
-    translations->updateLanguage(key);
+    if (translations->selectLanguage(key)) {
+        // The language is applied immediately, so persist the same successful
+        // selection instead of letting a later settings refresh restore English.
+        APPLICATION->settings()->set("Language", translations->selectedLanguage());
+        translations->updateLanguage(key);
+        emit languageWasChanged();
+    }
 }
 
 void LanguageSelectionWidget::languageSettingChanged(const Setting&, const QVariant&)

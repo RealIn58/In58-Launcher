@@ -33,12 +33,16 @@
  *      See the License for the specific language governing permissions and
  *      limitations under the License.
  */
+
 #include "ConcurrentTask.h"
 
 #include <QDebug>
+
 #include "tasks/Task.h"
 
-ConcurrentTask::ConcurrentTask(QString task_name, int max_concurrent) : Task(), m_total_max_size(max_concurrent)
+ConcurrentTask::ConcurrentTask(QString task_name, int max_concurrent)
+    : Task()
+    , m_total_max_size(max_concurrent)
 {
     setObjectName(task_name);
 }
@@ -72,7 +76,6 @@ bool ConcurrentTask::abort()
     m_queue.clear();
 
     if (m_doing.isEmpty()) {
-        // Don't call emitAborted() here, we want to bypass the 'is the task running' check
         emit aborted();
         emit finished();
 
@@ -80,7 +83,6 @@ bool ConcurrentTask::abort()
     }
 
     bool suceedeed = true;
-
     QMutableHashIterator<Task*, Task::Ptr> doing_iter(m_doing);
     while (doing_iter.hasNext()) {
         auto task = doing_iter.next();
@@ -99,7 +101,6 @@ bool ConcurrentTask::abort()
 void ConcurrentTask::clear()
 {
     Q_ASSERT(!isRunning());
-
     m_done.clear();
     m_failed.clear();
     m_queue.clear();
@@ -113,9 +114,11 @@ void ConcurrentTask::executeNextSubTask()
     if (!isRunning()) {
         return;
     }
+
     if (m_doing.count() >= m_total_max_size) {
         return;
     }
+
     if (m_queue.isEmpty()) {
         if (m_doing.isEmpty()) {
             if (m_failed.isEmpty()) {
@@ -123,7 +126,7 @@ void ConcurrentTask::executeNextSubTask()
             } else if (m_failed.count() == 1) {
                 auto task = m_failed.keys().first();
                 auto reason = task->failReason();
-                if (reason.isEmpty()) {  // clearly a bug somewhere
+                if (reason.isEmpty()) {
                     reason = tr("Task failed");
                 }
                 emitFailed(reason);
@@ -152,17 +155,16 @@ void ConcurrentTask::startSubTask(Task::Ptr next)
 {
     connect(next.get(), &Task::succeeded, this, [this, next]() { subTaskSucceeded(next); });
     connect(next.get(), &Task::failed, this, [this, next](QString msg) { subTaskFailed(next, msg); });
-    // this should never happen but if it does, it's better to fail the task than get stuck
     connect(next.get(), &Task::aborted, this, [this, next] { subTaskFailed(next, "Aborted"); });
-
     connect(next.get(), &Task::status, this, [this, next](QString msg) { subTaskStatus(next, msg); });
     connect(next.get(), &Task::details, this, [this, next](QString msg) { subTaskDetails(next, msg); });
     connect(next.get(), &Task::stepProgress, this, &ConcurrentTask::stepProgress);
 
-    connect(next.get(), &Task::progress, this, [this, next](qint64 current, qint64 total) { subTaskProgress(next, current, total); });
+    connect(next.get(), &Task::progress, this, [this, next](qint64 current, qint64 total) {
+        subTaskProgress(next, current, total);
+    });
 
     m_doing.insert(next.get(), next);
-
     auto task_progress = std::make_shared<TaskStepProgress>(next->getUid());
     m_task_progress.insert(next->getUid(), task_progress);
 
@@ -177,7 +179,6 @@ void ConcurrentTask::subTaskFinished(Task::Ptr task, TaskStepState state)
     (state == TaskStepState::Succeeded ? m_succeeded : m_failed).insert(task.get(), task);
 
     m_doing.remove(task.get());
-
     auto task_progress = *m_task_progress.value(task->getUid());
     task_progress.state = state;
     m_task_progress.remove(task->getUid());
@@ -228,7 +229,6 @@ void ConcurrentTask::subTaskDetails(Task::Ptr task, const QString& msg)
 void ConcurrentTask::subTaskProgress(Task::Ptr task, qint64 current, qint64 total)
 {
     auto task_progress = m_task_progress.value(task->getUid());
-
     task_progress->update(current, total);
 
     emit stepProgress(*task_progress);
@@ -247,6 +247,7 @@ void ConcurrentTask::updateState()
                       .arg(QString::number(m_doing.count()), QString::number(m_done.count()), QString::number(totalSize())));
     } else {
         QString status = tr("Please wait...");
+
         if (m_queue.size() > 0) {
             status = tr("Waiting for a task to start...");
         } else if (m_doing.size() > 0) {
@@ -254,6 +255,7 @@ void ConcurrentTask::updateState()
         } else if (m_done.size() > 0) {
             status = tr("Task finished.");
         }
+
         setStatus(status);
     }
 }

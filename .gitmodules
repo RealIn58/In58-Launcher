@@ -1,3 +1,6 @@
 [submodule "libraries/libnbtplusplus"]
 	path = libraries/libnbtplusplus
 	url = https://github.com/PrismLauncher/libnbtplusplus.git
+[submodule "external/qtacrylicmaterial"]
+	path = external/qtacrylicmaterial
+	url = https://github.com/Qt-Widgets/qtacrylicmaterial.git

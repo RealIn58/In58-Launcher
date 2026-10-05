@@ -20,6 +20,7 @@
 class QVBoxLayout;
 class QTreeView;
 class QLabel;
+class QPushButton;
 class Setting;
 class QCheckBox;
 
@@ -36,9 +37,14 @@ class LanguageSelectionWidget : public QWidget {
     void languageRowChanged(const QModelIndex& current, const QModelIndex& previous);
     void languageSettingChanged(const Setting&, const QVariant&);
 
+   signals:
+    void languageWasChanged();
+
    private:
     QVBoxLayout* verticalLayout = nullptr;
     QTreeView* languageView = nullptr;
-    QLabel* helpUsLabel = nullptr;
+    QLabel* downloadLabel = nullptr;
     QCheckBox* formatCheckbox = nullptr;
+    QHBoxLayout* downloadLayout = nullptr;
+    QPushButton* folderButton = nullptr;
 };

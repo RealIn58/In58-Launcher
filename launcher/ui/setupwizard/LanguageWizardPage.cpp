@@ -27,8 +27,9 @@ bool LanguageWizardPage::wantsRefreshButton()
 
 void LanguageWizardPage::refresh()
 {
-    auto translations = APPLICATION->translations();
-    translations->downloadIndex();
+    // Disable automatic download to prevent infinite reload loops
+    // auto translations = APPLICATION->translations();
+    // translations->downloadIndex();
 }
 
 bool LanguageWizardPage::validatePage()
