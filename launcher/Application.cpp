@@ -1023,54 +1023,47 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 
 
 
-    // Copy translation files from executable directory to AppData (before translation system initialized)
+// Copy translation files from executable directory to AppData (before translation system initialized)
+{
+    QString appDirPath = QCoreApplication::applicationDirPath();
+    QString destTranslationsPath = FS::PathCombine(dataPath, "translations");
+
+    QDir destDir(destTranslationsPath);
+    if (!destDir.exists()) {
+        destDir.mkpath(".");
+    }
+
+    // Copy launcher translations every time
     {
-        QString appDirPath = QCoreApplication::applicationDirPath();
-        QString destTranslationsPath = FS::PathCombine(dataPath, "translations");
+        QString sourceLauncherTranslationsPath = FS::PathCombine(appDirPath, "launcher_translations");
+        QDir sourceDir(sourceLauncherTranslationsPath);
 
-        QDir destDir(destTranslationsPath);
-        if (!destDir.exists()) {
-            destDir.mkpath(".");  // Qt6 requires argument
-        }
+        if (sourceDir.exists()) {
+            QStringList filters;
+            filters << "*.qm";
+            sourceDir.setNameFilters(filters);
+            sourceDir.setSorting(QDir::Name);
 
-        // Copy from launcher_translations directory (Launcher translations) - ONLY copy launcher translations
-        {
-            QString sourceLauncherTranslationsPath = FS::PathCombine(appDirPath, "launcher_translations");
-            QDir sourceDir(sourceLauncherTranslationsPath);
-            if (sourceDir.exists()) {
-                QStringList filters;
-                filters << "*.qm";
-                sourceDir.setNameFilters(filters);
-                sourceDir.setSorting(QDir::Name);
-                
-                QFileInfoList fileList = sourceDir.entryInfoList();
-                qDebug() << "Found" << fileList.size() << "launcher translation files to copy";
-                
-                for (const QFileInfo& fileInfo : fileList) {
-                    QString sourceFile = fileInfo.absoluteFilePath();
-                    QString destFile = FS::PathCombine(destTranslationsPath, fileInfo.fileName());
-                    
-                    // Check if destination file already exists and is same size
-                    bool needCopy = true;
-                    if (QFile::exists(destFile)) {
-                        QFileInfo sourceInfo(sourceFile);
-                        QFileInfo destInfo(destFile);
-                        if (sourceInfo.size() == destInfo.size() && sourceInfo.lastModified() <= destInfo.lastModified()) {
-                            needCopy = false;
-                        }
-                    }
-                    
-                    if (needCopy) {
-                        if (QFile::copy(sourceFile, destFile)) {
-                            qDebug() << "Copied launcher translation file:" << fileInfo.fileName();
-                        } else {
-                            qWarning() << "Failed to copy launcher translation file:" << fileInfo.fileName();
-                        }
-                    }
+            QFileInfoList fileList = sourceDir.entryInfoList();
+            qDebug() << "Found" << fileList.size() << "launcher translation files to copy";
+
+            for (const QFileInfo& fileInfo : fileList) {
+                QString sourceFile = fileInfo.absoluteFilePath();
+                QString destFile = FS::PathCombine(destTranslationsPath, fileInfo.fileName());
+
+                if (QFile::exists(destFile)) {
+                    QFile::remove(destFile);
+                }
+
+                if (QFile::copy(sourceFile, destFile)) {
+                    qDebug() << "Copied launcher translation file:" << fileInfo.fileName();
+                } else {
+                    qWarning() << "Failed to copy launcher translation file:" << fileInfo.fileName();
                 }
             }
         }
     }
+}
 
     // load translations
     {

@@ -1,3 +1,11 @@
+## In58 Launcher
+
+In58 Launcher - Minecraft Launcher
+Copyright (C) 2025-2026 Enriched Studio
+
+Based on Prism Launcher.
+Licensed under the GNU General Public License, version 3.
+
 ## Prism Launcher
 
      Prism Launcher - Minecraft Launcher
