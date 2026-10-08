@@ -2,6 +2,8 @@
 
 #include <QString>
 
+class MinecraftInstance;
+
 class DiscordPresence
 {
 public:
@@ -18,6 +20,8 @@ public:
         const QString& mode,
         const QString& assetKey
     );
+
+    bool setMinecraftActivity(MinecraftInstance* instance);
 
     void clearActivity();
 

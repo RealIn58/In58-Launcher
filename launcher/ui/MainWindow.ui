@@ -123,7 +123,6 @@
     <bool>false</bool>
    </attribute>
    <addaction name="actionAddInstance"/>
-   <addaction name="actionHamburgerMenu"/>
    <addaction name="separator"/>
    <addaction name="actionFoldersButton"/>
    <addaction name="actionSettings"/>
@@ -314,17 +313,6 @@
     <string>Add a new instance.</string>
    </property>
   </action>
-  <action name="actionHamburgerMenu">
-   <property name="icon">
-    <iconset theme="launcher"/>
-   </property>
-   <property name="text">
-    <string>Menu</string>
-   </property>
-   <property name="toolTip">
-    <string>More options</string>
-   </property>
-  </action>
   <action name="actionCheckUpdate">
    <property name="icon">
     <iconset theme="checkupdate"/>
@@ -496,7 +484,7 @@
     <iconset theme="launcher"/>
    </property>
    <property name="text">
-    <string>Prism Launcher (zip)</string>
+    <string>In58 Launcher (ZIP)</string>
    </property>
   </action>
   <action name="actionExportInstanceMrPack">

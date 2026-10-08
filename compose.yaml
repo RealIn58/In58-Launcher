@@ -1,0 +1,6 @@
+services:
+  minecraftlauncher:
+    image: minecraftlauncher
+    build:
+      context: .
+      dockerfile: ./Dockerfile

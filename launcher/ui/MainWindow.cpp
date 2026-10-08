@@ -940,26 +940,6 @@ void MainWindow::on_actionAddInstance_triggered()
     addInstance();
 }
 
-void MainWindow::on_actionHamburgerMenu_triggered()
-{
-    QMenu* menu = new QMenu(this);
-    
-    // Add tab switching menu items
-    menu->addAction("Minecraft Java", this, [this]() { ui->instanceTabWidget->setCurrentIndex(0); });
-    menu->addAction("Minecraft Bedrock", this, [this]() { ui->instanceTabWidget->setCurrentIndex(1); });
-    menu->addAction("Minecraft Server", this, [this]() { ui->instanceTabWidget->setCurrentIndex(2); });
-    
-    // Show menu below the button
-    QWidget* button = ui->mainToolBar->widgetForAction(ui->actionHamburgerMenu);
-    if (button) {
-        QRect rect = button->geometry();
-        QPoint pos = button->mapToGlobal(rect.bottomLeft());
-        menu->exec(pos);
-    }
-    
-    delete menu;
-}
-
 void MainWindow::filterJavaInstances()
 {
     ui->instanceTabWidget->setCurrentIndex(0);

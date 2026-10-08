@@ -95,8 +95,6 @@ class MainWindow : public QMainWindow {
 
     void on_actionAddInstance_triggered();
 
-    void on_actionHamburgerMenu_triggered();
-
     void filterJavaInstances();
     void filterBedrockInstances();
     void filterServerInstances();

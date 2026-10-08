@@ -34,11 +34,67 @@
  */
 
 #include <iostream>
+#include <exception>
+#include <QMessageBox>
+#include <QDebug>
 
 #include "Application.h"
 
 #if defined Q_OS_WIN32
 #include "console/WindowsConsole.h"
+#include <windows.h>
+#endif
+
+void customMessageHandler(QtMsgType type, const QMessageLogContext& context, const QString& msg)
+{
+    QString logMessage;
+    switch (type) {
+        case QtDebugMsg:
+            logMessage = QString("Debug: %1").arg(msg);
+            break;
+        case QtInfoMsg:
+            logMessage = QString("Info: %1").arg(msg);
+            break;
+        case QtWarningMsg:
+            logMessage = QString("Warning: %1").arg(msg);
+            break;
+        case QtCriticalMsg:
+            logMessage = QString("Critical: %1").arg(msg);
+            break;
+        case QtFatalMsg:
+            logMessage = QString("Fatal: %1").arg(msg);
+            break;
+    }
+    
+    if (context.file) {
+        logMessage += QString(" (File: %1, Line: %2)").arg(context.file).arg(context.line);
+    }
+    if (context.function) {
+        logMessage += QString(" (Function: %1)").arg(context.function);
+    }
+    
+    std::cerr << qPrintable(logMessage) << std::endl;
+    
+    if (type == QtFatalMsg) {
+        QMessageBox::critical(nullptr, "Fatal Error", logMessage);
+        std::abort();
+    }
+}
+
+#if defined Q_OS_WIN32
+LONG WINAPI ExceptionHandler(EXCEPTION_POINTERS* exceptionInfo)
+{
+    std::cerr << "Windows Exception occurred:" << std::endl;
+    std::cerr << "Exception Code: 0x" << std::hex << exceptionInfo->ExceptionRecord->ExceptionCode << std::endl;
+    std::cerr << "Exception Address: 0x" << exceptionInfo->ExceptionRecord->ExceptionAddress << std::endl;
+    
+    QString errorMsg = QString("Windows Exception occurred:\nCode: 0x%1\nAddress: 0x%2")
+                          .arg(exceptionInfo->ExceptionRecord->ExceptionCode, 0, 16)
+                          .arg(reinterpret_cast<quintptr>(exceptionInfo->ExceptionRecord->ExceptionAddress), 0, 16);
+    
+    QMessageBox::critical(nullptr, "Windows Exception", errorMsg);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
 #endif
 
 int main(int argc, char* argv[])
@@ -46,28 +102,45 @@ int main(int argc, char* argv[])
 #if defined Q_OS_WIN32
     // used on Windows to attach the standard IO streams
     console::WindowsConsoleGuard _consoleGuard;
+    // Install Windows exception handler
+    SetUnhandledExceptionFilter(ExceptionHandler);
 #endif
 
-    // initialize Qt
-    Application app(argc, argv);
-    switch (app.status()) {
-        case Application::StartingUp:
-        case Application::Initialized: {
-            Q_INIT_RESOURCE(multimc);
-            Q_INIT_RESOURCE(backgrounds);
-            Q_INIT_RESOURCE(documents);
-            Q_INIT_RESOURCE(In58Launcher);
+    // Install Qt message handler
+    qInstallMessageHandler(customMessageHandler);
 
-            Q_INIT_RESOURCE(flat_white);
+    try {
+        // initialize Qt
+        Application app(argc, argv);
+        switch (app.status()) {
+            case Application::StartingUp:
+            case Application::Initialized: {
+                Q_INIT_RESOURCE(multimc);
+                Q_INIT_RESOURCE(backgrounds);
+                Q_INIT_RESOURCE(documents);
+                Q_INIT_RESOURCE(In58Launcher);
 
-            Q_INIT_RESOURCE(shaders);
-            return app.exec();
+                Q_INIT_RESOURCE(flat_white);
+
+                Q_INIT_RESOURCE(shaders);
+                return app.exec();
+            }
+            case Application::Failed:
+                return 1;
+            case Application::Succeeded:
+                return 0;
+            default:
+                return -1;
         }
-        case Application::Failed:
-            return 1;
-        case Application::Succeeded:
-            return 0;
-        default:
-            return -1;
+    } catch (const std::exception& e) {
+        std::cerr << "Unhandled C++ exception: " << e.what() << std::endl;
+        QMessageBox::critical(nullptr, "Unhandled Exception", 
+                            QString("Unhandled C++ exception occurred:\n%1").arg(e.what()));
+        return 1;
+    } catch (...) {
+        std::cerr << "Unknown unhandled exception occurred" << std::endl;
+        QMessageBox::critical(nullptr, "Unknown Exception", 
+                            "Unknown unhandled exception occurred");
+        return 1;
     }
 }
