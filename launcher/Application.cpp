@@ -39,6 +39,13 @@
  *      See the License for the specific language governing permissions and
  *      limitations under the License.
  */
+#include <QDesktopServices>
+#include <QEventLoop>
+#include <QSettings>
+#include <QSet>
+#include <memory>
+
+#include "ui/dialogs/UpdateAvailableDialog.h"
 
 #include "Application.h"
 #include "BuildConfig.h"
@@ -116,6 +123,7 @@
 #include "net/HttpMetaCache.h"
 
 #include "updater/ExternalUpdater.h"
+#include "updater/UpdatePolicyChecker.h"
 
 #include "tools/JProfiler.h"
 #include "tools/JVisualVM.h"
@@ -1401,52 +1409,193 @@ void Application::setupWizardFinished(int status)
 void Application::performMainStartupAction()
 {
     m_status = Application::Initialized;
+
+    if (!m_updatePolicyChecker) {
+        m_updatePolicyChecker =
+            std::make_unique<UpdatePolicyChecker>(
+                BuildConfig.printableVersionString(), this);
+
+        auto dialogOpen = std::make_shared<bool>(false);
+        auto promptedPolicies = std::make_shared<QSet<QString>>();
+
+        connect(
+            m_updatePolicyChecker.get(),
+            &UpdatePolicyChecker::policyChecked,
+            this,
+            [this, dialogOpen, promptedPolicies](
+                const QString& latestVersion,
+                const QString& releaseTag,
+                const QString& updateType,
+                const QUrl& releaseUrl,
+                bool updateAvailable) {
+                if (!updateAvailable) {
+                    return;
+                }
+
+                const bool mandatory =
+                    updateType == QStringLiteral("mandatory");
+
+                QSettings settings(
+                    FS::PathCombine(
+                        m_dataPath,
+                        QStringLiteral("in58launcher_update_policy.ini")),
+                    QSettings::IniFormat);
+
+                const QString skippedVersion =
+                    settings.value(
+                        QStringLiteral("updates/skippedVersion"))
+                        .toString();
+
+                if (!mandatory && skippedVersion == latestVersion) {
+                    return;
+                }
+
+                const QString policyKey =
+                    latestVersion + QLatin1Char('|') + updateType;
+
+                if (promptedPolicies->contains(policyKey)
+                    || *dialogOpen) {
+                    return;
+                }
+
+                promptedPolicies->insert(policyKey);
+                *dialogOpen = true;
+
+                const QString message = m_portable
+                    ? tr("A new version of In58 Launcher is available. "
+                         "You need to download and replace the portable "
+                         "version manually.")
+                    : mandatory
+                        ? tr("This update is required before you can continue.")
+                        : tr("A new version of In58 Launcher is available.");
+
+                UpdateAvailableDialog dialog(
+                    BuildConfig.printableVersionString(),
+                    latestVersion,
+                    message,
+                    nullptr,
+                    mandatory,
+                    true);
+
+                const int result = dialog.exec();
+
+                *dialogOpen = false;
+
+                if (result == UpdateAvailableDialog::Install) {
+                    if (m_portable) {
+                        if (releaseUrl.isValid()
+                            && releaseUrl.scheme() == QStringLiteral("https")) {
+                            QDesktopServices::openUrl(releaseUrl);
+                        }
+
+                        return;
+                    }
+
+                    auto* prismUpdater =
+                        dynamic_cast<PrismExternalUpdater*>(m_updater.get());
+
+                    if (prismUpdater) {
+                        prismUpdater->performUpdate(releaseTag);
+                    } else {
+                        qWarning()
+                            << "Unable to start the launcher updater.";
+
+                        if (releaseUrl.isValid()
+                            && releaseUrl.scheme() == QStringLiteral("https")) {
+                            QDesktopServices::openUrl(releaseUrl);
+                        }
+                    }
+
+                    return;
+                }
+
+                if (mandatory) {
+                    if (result == UpdateAvailableDialog::ExitLauncher) {
+                        quit();
+                    }
+
+                    return;
+                }
+
+                if (result == UpdateAvailableDialog::DontInstall
+                    || result == UpdateAvailableDialog::Skip) {
+                    settings.setValue(
+                        QStringLiteral("updates/skippedVersion"),
+                        latestVersion);
+                    settings.sync();
+                }
+            });
+
+        connect(
+            m_updatePolicyChecker.get(),
+            &UpdatePolicyChecker::policyDisabled,
+            this,
+            []() {
+                qInfo() << "Remote update policy is disabled.";
+            });
+
+        connect(
+            m_updatePolicyChecker.get(),
+            &UpdatePolicyChecker::checkFailed,
+            this,
+            [](const QString& reason) {
+                qWarning() << "Update policy check failed:" << reason;
+            });
+
+        m_updatePolicyChecker->start();
+    }
+
     if (!m_instanceIdToLaunch.isEmpty()) {
         auto inst = instances()->getInstanceById(m_instanceIdToLaunch);
         if (inst) {
             MinecraftTarget::Ptr targetToJoin = nullptr;
             MinecraftAccountPtr accountToUse = nullptr;
 
-            qDebug() << "<> Instance" << m_instanceIdToLaunch << "launching";
             if (!m_serverToJoin.isEmpty()) {
-                // FIXME: validate the server string
-                targetToJoin.reset(new MinecraftTarget(MinecraftTarget::parse(m_serverToJoin, false)));
-                qDebug() << "   Launching with server" << m_serverToJoin;
+                targetToJoin.reset(
+                    new MinecraftTarget(
+                        MinecraftTarget::parse(m_serverToJoin, false)));
             } else if (!m_worldToJoin.isEmpty()) {
-                targetToJoin.reset(new MinecraftTarget(MinecraftTarget::parse(m_worldToJoin, true)));
-                qDebug() << "   Launching with world" << m_worldToJoin;
+                targetToJoin.reset(
+                    new MinecraftTarget(
+                        MinecraftTarget::parse(m_worldToJoin, true)));
             }
 
             if (!m_profileToUse.isEmpty()) {
-                accountToUse = accounts()->getAccountByProfileName(m_profileToUse);
+                accountToUse =
+                    accounts()->getAccountByProfileName(m_profileToUse);
+
                 if (!accountToUse) {
                     return;
                 }
-                qDebug() << "   Launching with account" << m_profileToUse;
             }
 
-            launch(inst, m_launchOffline ? LaunchMode::Offline : LaunchMode::Normal, targetToJoin, accountToUse, m_offlineName);
+            launch(
+                inst,
+                m_launchOffline ? LaunchMode::Offline : LaunchMode::Normal,
+                targetToJoin,
+                accountToUse,
+                m_offlineName);
 
             if (!m_showMainWindow) {
                 return;
             }
         }
     }
+
     if (!m_instanceIdToShowWindowOf.isEmpty()) {
         auto inst = instances()->getInstanceById(m_instanceIdToShowWindowOf);
         if (inst) {
-            qDebug() << "<> Showing window of instance " << m_instanceIdToShowWindowOf;
             showInstanceWindow(inst);
             return;
         }
     }
+
     if (!m_mainWindow) {
-        // normal main window
         showMainWindow(false);
         qDebug() << "<> Main window shown.";
     }
 
-    // initialize the updater
     if (updaterEnabled()) {
         qDebug() << "Initializing updater";
 #ifdef Q_OS_MAC
@@ -1454,12 +1603,13 @@ void Application::performMainStartupAction()
         m_updater.reset(new MacSparkleUpdater());
 #endif
 #else
-        m_updater.reset(new PrismExternalUpdater(m_mainWindow, m_rootPath, m_dataPath));
+        m_updater.reset(
+            new PrismExternalUpdater(m_mainWindow, m_rootPath, m_dataPath));
 #endif
         qDebug() << "<> Updater started.";
     }
 
-    {  // delete instances tmp dirctory
+    {
         auto instDir = m_settings->get("InstanceDir").toString();
         const QString tempRoot = FS::PathCombine(instDir, ".tmp");
         FS::deletePath(tempRoot);
