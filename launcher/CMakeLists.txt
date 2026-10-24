@@ -1272,6 +1272,14 @@ target_link_libraries(Launcher_logic
     discord-rpc
 )
 
+if(WIN32)
+    target_link_libraries(Launcher_logic
+        ole32
+        propsys
+        shell32
+    )
+endif()
+
 if(TARGET PkgConfig::libqrencode)
     target_link_libraries(Launcher_logic PkgConfig::libqrencode)
 else()
@@ -1284,13 +1292,14 @@ if(TARGET PkgConfig::tomlplusplus)
 else()
     target_link_libraries(Launcher_logic tomlplusplus::tomlplusplus)
 endif()
+
 if(TARGET PkgConfig::libarchive)
     target_link_libraries(Launcher_logic PkgConfig::libarchive)
 else()
     target_link_libraries(Launcher_logic LibArchive::LibArchive)
 endif()
 
-if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(Launcher_logic
         gamemode
     )

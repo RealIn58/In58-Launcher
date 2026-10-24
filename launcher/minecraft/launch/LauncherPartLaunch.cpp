@@ -171,7 +171,8 @@ void LauncherPartLaunch::on_state(LoggedProcess::State state)
 
         case LoggedProcess::Aborted:
         case LoggedProcess::Crashed: {
-            ClientBranding::stop(m_process.processId());
+            ClientBranding::stop(m_brandingProcessId);
+            m_brandingProcessId = 0;
 
             m_parent->setPid(-1);
             m_parent->instance()->setMinecraftRunning(false);
@@ -183,7 +184,8 @@ void LauncherPartLaunch::on_state(LoggedProcess::State state)
         case LoggedProcess::Finished: {
             auto instance = m_parent->instance();
 
-            ClientBranding::stop(m_process.processId());
+            ClientBranding::stop(m_brandingProcessId);
+            m_brandingProcessId = 0;
 
             if (instance->settings()->get("CloseAfterLaunch").toBool())
                 APPLICATION->showMainWindow();
@@ -208,7 +210,8 @@ void LauncherPartLaunch::on_state(LoggedProcess::State state)
             emit logLine(QString("Minecraft process ID: %1\n\n").arg(processId), MessageLevel::Launcher);
             m_parent->setPid(processId);
 
-            ClientBranding::start(processId);
+            m_brandingProcessId = processId;
+            ClientBranding::start(m_brandingProcessId);
 
             m_process.write(m_launchScript.toUtf8());
 

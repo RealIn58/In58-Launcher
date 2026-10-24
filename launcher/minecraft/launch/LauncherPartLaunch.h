@@ -41,6 +41,7 @@ class LauncherPartLaunch : public LaunchStep {
 
    private:
     LoggedProcess m_process;
+    qint64 m_brandingProcessId = 0;
     QString m_command;
     AuthSessionPtr m_session;
     QString m_launchScript;
