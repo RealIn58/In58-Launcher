@@ -189,10 +189,6 @@ set(LAUNCH_SOURCES
 # Old update system
 set(UPDATE_SOURCES
     updater/ExternalUpdater.h
-
-    # In58 Launcher update policy checker
-    updater/UpdatePolicyChecker.h
-    updater/UpdatePolicyChecker.cpp
 )
 
 set(MAC_UPDATE_SOURCES

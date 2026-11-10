@@ -4,6 +4,9 @@
 
 !include "x64.nsh"
 
+; Set Korean as default language
+!insertmacro MUI_DEFAULT_LANGDLL_LANGID 1042
+
 AllowSkipFiles off
 Unicode true
 
@@ -22,6 +25,7 @@ OutFile "../@Launcher_CommonName@-Setup.exe"
 ; Pages
 
 !insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_LICENSE "../LICENSE"
 !define MUI_COMPONENTSPAGE_NODESC
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
@@ -30,6 +34,8 @@ OutFile "../@Launcher_CommonName@-Setup.exe"
 !insertmacro MUI_PAGE_FINISH
 
 !insertmacro MUI_UNPAGE_CONFIRM
+!define MUI_UNCOMPONENTSPAGE_NODESC
+!insertmacro MUI_UNPAGE_COMPONENTS
 !insertmacro MUI_UNPAGE_INSTFILES
 
 ;--------------------------------
@@ -103,6 +109,41 @@ OutFile "../@Launcher_CommonName@-Setup.exe"
 !insertmacro MUI_LANGUAGE "Corsican"
 !insertmacro MUI_LANGUAGE "Tatar"
 !insertmacro MUI_LANGUAGE "Hindi"
+
+;--------------------------------
+; Language strings
+
+; Instance data deletion description
+LangString INST_DATA_DELETE_DESC ${LANG_KOREAN} "인스턴스 데이터 삭제 (인스턴스, 계정, 설정, 캐시 등)"
+LangString INST_DATA_DELETE_DESC ${LANG_ENGLISH} "Delete instance data (instances, accounts, settings, cache, etc.)"
+LangString INST_DATA_DELETE_DESC ${LANG_FRENCH} "Supprimer les données d'instance (instances, comptes, paramètres, cache, etc.)"
+LangString INST_DATA_DELETE_DESC ${LANG_GERMAN} "Instanzdaten löschen (Instanzen, Konten, Einstellungen, Cache, etc.)"
+LangString INST_DATA_DELETE_DESC ${LANG_SPANISH} "Eliminar datos de instancia (instancias, cuentas, configuración, caché, etc.)"
+LangString INST_DATA_DELETE_DESC ${LANG_SIMPCHINESE} "删除实例数据（实例、账户、设置、缓存等）"
+LangString INST_DATA_DELETE_DESC ${LANG_TRADCHINESE} "刪除實例數據（實例、帳戶、設定、快取等）"
+LangString INST_DATA_DELETE_DESC ${LANG_JAPANESE} "インスタンスデータを削除（インスタンス、アカウント、設定、キャッシュなど）"
+
+;--------------------------------
+; Auto-detect language at install time
+
+Function .onInit
+  !insertmacro MUI_LANGDLL_DISPLAY
+
+  ; Handle /NoShortcuts option
+  ${GetParameters} $R0
+  ${GetOptions} $R0 "/NoShortcuts" $R1
+  ${IfNot} ${Errors}
+    !insertmacro UnselectSection ${SM_SHORTCUTS}
+    !insertmacro UnselectSection ${DESKTOP_SHORTCUTS}
+  ${EndIf}
+FunctionEnd
+
+Function un.onInit
+  !insertmacro MUI_UNLANGDLL_DISPLAY
+
+  ; By default, keep instance data (don't select deletion option)
+  !insertmacro UnselectSection ${UNINSTALL_INSTANCE_DATA}
+FunctionEnd
 
 ;--------------------------------
 
@@ -493,6 +534,12 @@ Section "Uninstall"
 
 SectionEnd
 
+Section /o $(INST_DATA_DELETE_DESC) UNINSTALL_INSTANCE_DATA
+
+  RMDir /r "$APPDATA\@Launcher_CommonName@"
+
+SectionEnd
+
 Section -un.ShellAssoc
 
   !insertmacro APP_TEARDOWN_DEFAULT `${APPID}` `${APPNAME}` `${APPEXE}`
@@ -505,13 +552,4 @@ SectionEnd
 
 ;--------------------------------
 
-; Extra command line parameters
-
-Function .onInit
-${GetParameters} $R0
-${GetOptions} $R0 "/NoShortcuts" $R1
-${IfNot} ${Errors}
-  !insertmacro UnselectSection ${SM_SHORTCUTS}
-  !insertmacro UnselectSection ${DESKTOP_SHORTCUTS}
-${EndIf}
-FunctionEnd
+; Extra command line parameters (already handled in .onInit above)

@@ -68,7 +68,6 @@ class IconList;
 class QNetworkAccessManager;
 class JavaInstallList;
 class ExternalUpdater;
-class UpdatePolicyChecker;
 class BaseProfilerFactory;
 class BaseDetachedToolFactory;
 class TranslationsModel;
@@ -254,7 +253,6 @@ public:
     std::unique_ptr<QNetworkAccessManager> m_network;
 
     std::unique_ptr<ExternalUpdater> m_updater;
-    std::unique_ptr<UpdatePolicyChecker> m_updatePolicyChecker;
     std::unique_ptr<AccountList> m_accounts;
 
     std::unique_ptr<HttpMetaCache> m_metacache;
