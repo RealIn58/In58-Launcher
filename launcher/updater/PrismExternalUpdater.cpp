@@ -328,7 +328,7 @@ void PrismExternalUpdater::offerUpdate(const QString& versionName,
         return;
     }
 
-    UpdateAvailableDialog dlg(BuildConfig.printableVersionString(), versionName, releaseNotes, priv->parent, mandatory, true);
+    UpdateAvailableDialog dlg(BuildConfig.printableVersionString(), versionName, releaseNotes, priv->parent, mandatory, mandatory);
 
     auto result = dlg.exec();
     qDebug() << "offer dlg result" << result;
