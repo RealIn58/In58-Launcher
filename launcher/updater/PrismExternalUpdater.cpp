@@ -197,14 +197,16 @@ void PrismExternalUpdater::checkForUpdates(bool triggeredByUser) const
             {
                 auto [firstLine, remainder1] = StringUtils::splitFirst(stdOutput, '\n');
                 auto [secondLine, remainder2] = StringUtils::splitFirst(remainder1, '\n');
-                auto [thirdLine, releaseNotes] = StringUtils::splitFirst(remainder2, '\n');
+                auto [thirdLine, remainder3] = StringUtils::splitFirst(remainder2, '\n');
+                auto [fourthLine, releaseNotes] = StringUtils::splitFirst(remainder3, '\n');
                 auto versionName = StringUtils::splitFirst(firstLine, ": ").second.trimmed();
                 auto versionTag = StringUtils::splitFirst(secondLine, ": ").second.trimmed();
                 auto releaseTimestamp = QDateTime::fromString(StringUtils::splitFirst(thirdLine, ": ").second.trimmed(), Qt::ISODate);
-                qDebug() << "Update available:" << versionName << versionTag << releaseTimestamp;
+                const bool mandatory = StringUtils::splitFirst(fourthLine, ": ").second.trimmed() == "true";
+                qDebug() << "Update available:" << versionName << versionTag << releaseTimestamp << "mandatory:" << mandatory;
                 qDebug() << "Update release notes:" << releaseNotes;
 
-                offerUpdate(versionName, versionTag, releaseNotes, triggeredByUser);
+                offerUpdate(versionName, versionTag, releaseNotes, triggeredByUser, mandatory);
             }
             break;
         default:
@@ -308,10 +310,11 @@ void PrismExternalUpdater::autoCheckTimerFired() const
 void PrismExternalUpdater::offerUpdate(const QString& versionName,
                                        const QString& versionTag,
                                        const QString& releaseNotes,
-                                       const bool triggeredByUser) const
+                                       const bool triggeredByUser,
+                                       const bool mandatory) const
 {
     priv->settings->beginGroup("skip");
-    auto shouldSkip = !triggeredByUser && priv->settings->value(versionTag, false).toBool();
+    auto shouldSkip = !mandatory && !triggeredByUser && priv->settings->value(versionTag, false).toBool();
     priv->settings->endGroup();
 
     if (shouldSkip) {
@@ -325,17 +328,19 @@ void PrismExternalUpdater::offerUpdate(const QString& versionName,
         return;
     }
 
-    UpdateAvailableDialog dlg(BuildConfig.printableVersionString(), versionName, releaseNotes);
+    UpdateAvailableDialog dlg(BuildConfig.printableVersionString(), versionName, releaseNotes, priv->parent, mandatory, true);
 
     auto result = dlg.exec();
     qDebug() << "offer dlg result" << result;
 
     priv->settings->beginGroup("skip");
-    if (result == UpdateAvailableDialog::Skip) {
+    if (result == UpdateAvailableDialog::Skip && !mandatory) {
         priv->settings->setValue(versionTag, true);
     } else {
         if (result == UpdateAvailableDialog::Install) {
             performUpdate(versionTag);
+        } else if (result == UpdateAvailableDialog::ExitLauncher && mandatory) {
+            QCoreApplication::exit(0);
         }
         priv->settings->remove(versionTag);
     }

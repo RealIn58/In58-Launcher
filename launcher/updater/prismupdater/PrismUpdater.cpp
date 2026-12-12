@@ -428,16 +428,26 @@ void PrismUpdaterApp::run()
     qDebug() << "Git Commit:" << m_prismGitCommit;
 
     auto latest = getLatestRelease();
+    if (m_status == Failed)
+        return;
     qDebug() << "Latest release" << latest.version;
-    auto need_update = needUpdate(latest);
+
+    const auto mandatoryRelease = getMandatoryRelease(latest);
+    if (m_status == Failed)
+        return;
+
+    m_mandatoryUpdate = mandatoryRelease.isValid();
+    const auto targetRelease = m_mandatoryUpdate ? mandatoryRelease : latest;
+    auto need_update = m_mandatoryUpdate || needUpdate(latest);
 
     if (m_checkOnly) {
         if (need_update) {
             QTextStream stdOutStream(stdout);
             stdOutStream << "Name: " << latest.name << "\n";
             stdOutStream << "Version: " << latest.tag_name << "\n";
-            stdOutStream << "TimeStamp: " << latest.created_at.toString(Qt::ISODate) << "\n";
-            stdOutStream << latest.body << "\n";
+            stdOutStream << "TimeStamp: " << targetRelease.created_at.toString(Qt::ISODate) << "\n";
+            stdOutStream << "Mandatory: " << (m_mandatoryUpdate ? "true" : "false") << "\n";
+            stdOutStream << targetRelease.body << "\n";
             stdOutStream.flush();
 
             return exit(100);
@@ -453,13 +463,19 @@ void PrismUpdaterApp::run()
     }
     if (m_isAppimage) {
         bool result = true;
-        if (need_update)
+        if (need_update) {
+            if (m_mandatoryUpdate && mandatoryRelease.tag_name != latest.tag_name) {
+                showFatalErrorMessage(tr("Mandatory Update Not Supported"),
+                                      tr("This AppImage update path can only install the latest release. Please download the mandatory version manually."));
+                return;
+            }
             result = callAppImageUpdate();
+        }
         return exit(result ? 0 : 1);
     }
 
     if (need_update || m_forceUpdate || !m_userSelectedVersion.isEmpty()) {
-        GitHubRelease update_release = latest;
+        GitHubRelease update_release = targetRelease;
         if (!m_userSelectedVersion.isEmpty()) {
             bool found = false;
             for (auto rls : m_releases) {
@@ -475,7 +491,7 @@ void PrismUpdaterApp::run()
                     QString("Can not find a github release for specified version %1").arg(m_userSelectedVersion.toString()));
                 return;
             }
-        } else if (m_selectUI) {
+        } else if (m_selectUI && !m_mandatoryUpdate) {
             update_release = selectRelease();
             if (!update_release.isValid()) {
                 showFatalErrorMessage("No version selected.", "No version was selected.");
@@ -1152,7 +1168,13 @@ void PrismUpdaterApp::downloadReleasePage(const QString& api_url, int page)
         if (!(num_found < per_page)) {  // there may be more, fetch next page
             downloadReleasePage(api_url, page + 1);
         } else {
-            run();
+            auto github_repo = m_prismRepoUrl;
+            auto path_parts = github_repo.path().split('/');
+            path_parts.removeFirst();
+            const auto owner = path_parts.takeFirst();
+            const auto name = path_parts.takeFirst();
+            const auto tags_url = QString("https://api.github.com/repos/%1/%2/tags").arg(owner, name);
+            downloadTagPage(tags_url, 1);
         }
     });
     connect(download.get(), &Net::Download::failed, this, &PrismUpdaterApp::downloadError);
@@ -1214,19 +1236,140 @@ int PrismUpdaterApp::parseReleasePage(const QByteArray* response)
     return num_releases;
 }
 
+
+void PrismUpdaterApp::downloadTagPage(const QString& api_url, int page)
+{
+    constexpr int per_page = 100;
+    const auto page_url = QString("%1?per_page=%2&page=%3").arg(api_url).arg(per_page).arg(page);
+    auto [download, response] = Net::Download::makeByteArray(page_url);
+    download->setNetwork(m_network.get());
+    m_current_url = page_url;
+
+    auto github_api_headers = std::make_unique<Net::RawHeaderProxy>();
+    github_api_headers->addHeaders({
+        { "Accept", "application/vnd.github+json" },
+        { "X-GitHub-Api-Version", "2022-11-28" },
+    });
+    download->addHeaderProxy(std::move(github_api_headers));
+
+    connect(download.get(), &Net::Download::succeeded, this, [this, response, per_page, api_url, page]() {
+        const int found = parseTagPage(response);
+        if (m_status == Failed)
+            return;
+        if (found == per_page) {
+            downloadTagPage(api_url, page + 1);
+        } else {
+            run();
+        }
+    });
+    connect(download.get(), &Net::Download::failed, this, &PrismUpdaterApp::downloadError);
+
+    m_current_task.reset(download);
+    connect(download.get(), &Net::Download::finished, this, [this]() {
+        if (m_current_task)
+            qDebug() << "Tag download finished";
+    });
+
+    QCoreApplication::processEvents();
+    QMetaObject::invokeMethod(download.get(), &Task::start, Qt::QueuedConnection);
+}
+
+int PrismUpdaterApp::parseTagPage(const QByteArray* response)
+{
+    if (response->isEmpty())
+        return 0;
+
+    int count = 0;
+    try {
+        const auto document = Json::requireDocument(*response);
+        const auto tags = Json::requireArray(document);
+        for (const auto& tagValue : tags) {
+            const auto tag = Json::requireObject(tagValue);
+            const auto name = Json::requireString(tag, "name");
+            const auto commit = Json::requireObject(tag, "commit");
+            const auto sha = Json::requireString(commit, "sha");
+            if (name.isEmpty() || sha.isEmpty()) {
+                fail("GitHub returned an invalid tag entry.");
+                return count;
+            }
+            m_tagShas.insert(name, sha);
+            ++count;
+        }
+    } catch (Json::JsonException& e) {
+        fail(QString("Failed to parse tags from GitHub: %1").arg(e.what()));
+    }
+    return count;
+}
+
 GitHubRelease PrismUpdaterApp::getLatestRelease()
 {
+    const auto latestSha = m_tagShas.value(QStringLiteral("latest"));
+    if (latestSha.isEmpty()) {
+        fail("The latest tag is missing from the GitHub repository.");
+        return {};
+    }
+
+    static const QRegularExpression versionTagPattern(QStringLiteral("^v[0-9]+\\.[0-9]+\\.[0-9]+$"));
     GitHubRelease latest;
-    for (auto release : m_releases) {
-        if (release.draft)
+    for (auto it = m_tagShas.cbegin(); it != m_tagShas.cend(); ++it) {
+        if (it.value() != latestSha || !versionTagPattern.match(it.key()).hasMatch())
             continue;
-        if (release.prerelease && !m_allowPreRelease)
-            continue;
-        if (!latest.isValid() || (release.version > latest.version)) {
-            latest = release;
+
+        for (const auto& release : m_releases) {
+            if (release.tag_name == it.key() && release.isValid() && !release.draft
+                && (!release.prerelease || m_allowPreRelease)) {
+                if (!latest.isValid() || release.version > latest.version)
+                    latest = release;
+            }
         }
     }
+
+    if (!latest.isValid())
+        fail("The latest tag does not point to a published version release.");
     return latest;
+}
+
+GitHubRelease PrismUpdaterApp::getMandatoryRelease(const GitHubRelease& latest)
+{
+    static const QRegularExpression mandatoryPattern(QStringLiteral("^mandatory-(v[0-9]+\\.[0-9]+\\.[0-9]+)$"));
+    const auto currentVersion =
+        Version(QString("%1.%2.%3").arg(m_prismVersionMajor).arg(m_prismVersionMinor).arg(m_prismVersionPatch));
+
+    GitHubRelease selected;
+    for (auto it = m_tagShas.cbegin(); it != m_tagShas.cend(); ++it) {
+        const auto match = mandatoryPattern.match(it.key());
+        if (!match.hasMatch())
+            continue;
+
+        const auto versionTag = match.captured(1);
+        const auto versionSha = m_tagShas.value(versionTag);
+        if (versionSha.isEmpty() || versionSha != it.value()) {
+            fail(QString("Mandatory tag %1 does not match its version tag %2.").arg(it.key(), versionTag));
+            return {};
+        }
+
+        GitHubRelease mandatoryRelease;
+        for (const auto& release : m_releases) {
+            if (release.tag_name == versionTag && release.isValid() && !release.draft && !release.prerelease) {
+                mandatoryRelease = release;
+                break;
+            }
+        }
+        if (!mandatoryRelease.isValid()) {
+            fail(QString("No published release exists for mandatory tag %1.").arg(versionTag));
+            return {};
+        }
+        if (mandatoryRelease.version > latest.version) {
+            fail(QString("Mandatory version %1 is newer than latest version %2.")
+                     .arg(versionTag, latest.tag_name));
+            return {};
+        }
+        if (currentVersion < mandatoryRelease.version
+            && (!selected.isValid() || mandatoryRelease.version > selected.version)) {
+            selected = mandatoryRelease;
+        }
+    }
+    return selected;
 }
 
 bool PrismUpdaterApp::needUpdate(const GitHubRelease& release)

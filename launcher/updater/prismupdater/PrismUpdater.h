@@ -64,6 +64,8 @@ class PrismUpdaterApp : public QApplication {
 
     void downloadReleasePage(const QString& api_url, int page);
     int parseReleasePage(const QByteArray* response);
+    void downloadTagPage(const QString& api_url, int page);
+    int parseTagPage(const QByteArray* response);
 
     bool needUpdate(const GitHubRelease& release);
 
@@ -131,6 +133,8 @@ class PrismUpdaterApp : public QApplication {
     QString m_current_url;
     Task::Ptr m_current_task;
     QList<GitHubRelease> m_releases;
+    QMap<QString, QString> m_tagShas;
+    bool m_mandatoryUpdate = false;
 
    public:
     std::unique_ptr<QFile> logFile;
